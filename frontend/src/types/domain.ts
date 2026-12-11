@@ -1,6 +1,7 @@
 export type DecisionType = 'ALLOW' | 'BLOCK' | 'REVIEW';
 export type SeverityLevel = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
-export type AgentStatus = 'ACTIVE' | 'INACTIVE' | 'PENDING_VERIFICATION';
+export type AgentStatus = 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'PENDING_VERIFICATION';
+export type AgentIdentityStatus = 'VERIFIED' | 'PENDING' | 'UNVERIFIED';
 export type VerificationMethod = 'SPIFFE_X509' | 'ED25519_KEY' | 'SIGNED_JWT';
 export type ThreatCategory =
   | 'DIRECT_PROMPT_INJECTION'
@@ -27,14 +28,19 @@ export interface AgentIdentity {
   name: string;
   owner: string;
   department: string;
+  modelProvider: string;
+  modelName: string;
   model: string;
+  endpoint?: string;
   purpose: string;
   status: AgentStatus;
   verificationMethod: VerificationMethod;
+  identityStatus: AgentIdentityStatus;
   identityVerified: boolean;
   identityFingerprint: string;
   riskTier: 'LOW' | 'MODERATE' | 'HIGH' | 'CRITICAL';
   assignedTools: string[];
+  requestedPermissions: string[];
   permissionsSummary: string;
   requestsToday: number;
   blockedToday: number;
@@ -43,10 +49,18 @@ export interface AgentIdentity {
   isDemo: boolean;
 }
 
+export type PolicyCategory =
+  | 'TOOL_ACCESS'
+  | 'DATA_EGRESS'
+  | 'HOST_PROTECTION'
+  | 'INCIDENT_RESPONSE'
+  | 'IDENTITY_GUARD';
+
 export interface SecurityPolicy {
   id: string;
   name: string;
   description: string;
+  category: PolicyCategory;
   priority: number;
   enabled: boolean;
   targetAgents: string;
@@ -54,6 +68,7 @@ export interface SecurityPolicy {
   conditionExpression: string;
   decision: DecisionType;
   rationale: string;
+  version: number;
   updatedAt: string;
   author: string;
   isDemo: boolean;
@@ -79,7 +94,11 @@ export interface PolicyEvaluationStep {
 
 export interface PolicyEvaluationResult {
   finalDecision: DecisionType;
+  matchedPolicyId: string | null;
   matchedPolicyName: string | null;
+  matchedPriority: number | null;
+  explanation: string;
+  evaluatedConditions: string[];
   steps: PolicyEvaluationStep[];
   evaluatedAt: string;
 }

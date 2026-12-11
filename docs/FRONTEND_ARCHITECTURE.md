@@ -7,19 +7,23 @@ The AgentShield frontend is built as a modular React 18 + TypeScript single-page
 ## Layer Responsibilities
 
 1. **Entry & Providers (`src/app/`)**
-   - `providers.tsx`: Composes `MotionConfig`, `ThemeProvider`, `ToastProvider`, and `AppStateProvider`.
-   - `router.tsx`: Maps all 8 workspace routes under `AppShell`. Uses `React.lazy` and `Suspense` for secondary workspaces (`/agents`, `/policies`, `/threats`, `/architecture`, `/governance`, `/verification`, `/integrations`) to keep initial dashboard bundle overhead minimal.
+   - `providers.tsx`: Composes `MotionConfig reducedMotion="user"`, `ThemeProvider`, `ToastProvider`, and `AppStateProvider`.
+   - `router.tsx`: Renders `WelcomePage` directly at `/` and `/welcome`, `HowItWorksPage` at `/how-it-works`, and maps all 8 operational workspaces under `AppShell` using `React.lazy` and `Suspense` for secondary routes (`/agents`, `/policies`, `/threats`, `/architecture`, `/governance`, `/verification`, `/integrations`).
 
-2. **State & Contexts (`src/contexts/`)**
+2. **Theme Isolation & Design Tokens (`src/styles/`)**
+   - `tokens.css`: Defines the **Midnight Obsidian + Platinum** SOC palette (`#090C12`, `#0E121B`, `#131924`, `#252E3F`, `#32D9CA`, `#8B7CFF`) and crisp Light theme across all workspace views.
+   - `welcome.css`: Scopes the **Black & Chrome** palette (`#050608`, `#090C11`, `#10141B`, `#F5F7FA`, `#D6DCE5`, `#9AA6B5`) strictly to `.welcome-page` so the approved Welcome screen and Command Center retain distinct visual identities.
+
+3. **State & Contexts (`src/contexts/`)**
    - `ThemeContext`: Persists Dark/Light mode in `localStorage` under `agentshield.theme` and toggles `html.dark` / `html.light`.
    - `ToastContext`: Non-blocking notification queue with auto-dismiss and accessible region semantics.
-   - `AppStateContext`: Manages session-synchronized state across workspaces (e.g., resolving an approval in `/governance` updates pending counts in the sidebar and appends a SHA-256 hash-chained audit record; registering an agent in `/agents` updates Command Center totals and Policy Simulator options).
+   - `AppStateContext`: Synchronizes session state across workspaces (for example, registering/updating/suspending agents in `/agents` updates Command Center KPIs, Agent Health cards, Policy Simulator options, and agent detail activity/audit views; creating, editing, toggling, duplicating, or deleting policies in `/policies` updates `policyHistory` and the Policy Testing Playground; simulated security assessments prepend events to the Command Center feed & table; approvals append SHA-256 audit records).
 
-3. **Domain Models & Services (`src/types/`, `src/services/`)**
+4. **Domain Models & Services (`src/types/`, `src/services/`)**
    - `domain.ts`: Strict TypeScript interfaces for every domain entity (`AgentIdentity`, `SecurityPolicy`, `ThreatDetection`, `SecurityEvent`, `ApprovalRequest`, `AuditRecord`, `VerificationScenario`, `BaselineComparisonRow`, `IntegrationConfig`).
-   - `services/mock/demoData.ts`: Single source of truth for demonstration fixtures.
+   - `services/mock/demoData.ts`: Single source of truth for demonstration fixtures (`DEMO_AGENTS`, `DEMO_POLICIES`, `DEMO_THREATS`, `DEMO_EVENTS`, `DEMO_ACTIVITY_24H`/`7D`/`30D`, etc.).
    - `services/api/client.ts` & `agentshieldApi.ts`: Typed HTTP abstraction (`VITE_DATA_MODE=demo|api`) targeting `/api/v1/*` endpoints for future FastAPI integration.
 
-4. **Cryptographic & Formatting Utilities (`src/utils/hash.ts`)**
+5. **Cryptographic & Formatting Utilities (`src/utils/hash.ts`, `src/utils/welcome.ts`)**
    - `computeSha256Hex`: Uses browser Web Crypto (`crypto.subtle.digest('SHA-256', ...)`) to compute deterministic audit chain hashes in the Audit Explorer.
    - `buildAuditPayloadString`: Canonical pipe-delimited serialization linking sequence, timestamp, agent, tool, action, decision, and previous hash.

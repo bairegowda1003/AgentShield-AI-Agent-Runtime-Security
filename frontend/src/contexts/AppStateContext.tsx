@@ -43,12 +43,15 @@ interface AppStateContextValue {
   addAgent: (agent: AgentIdentity) => void;
   updateAgent: (agent: AgentIdentity) => void;
   toggleAgentStatus: (agentId: string) => void;
+  setAgentOperationalStatus: (agentId: string, status: AgentIdentity['status']) => void;
 
   policies: SecurityPolicy[];
   policyHistory: PolicyHistoryEntry[];
   addPolicy: (policy: SecurityPolicy) => void;
   updatePolicy: (policy: SecurityPolicy) => void;
   togglePolicyEnabled: (policyId: string) => void;
+  deletePolicy: (policyId: string) => void;
+  duplicatePolicy: (policyId: string) => SecurityPolicy | null;
 
   threats: ThreatDetection[];
   updateThreatStatus: (threatId: string, status: ThreatTriageStatus) => void;
@@ -133,6 +136,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
   }, []);
 
+  const setAgentOperationalStatus = useCallback(
+    (agentId: string, status: AgentIdentity['status']) => {
+      setAgents((prev) =>
+        prev.map((a) =>
+          a.id === agentId ? { ...a, status, lastSeenAt: new Date().toISOString() } : a
+        )
+      );
+    },
+    []
+  );
+
   const addPolicy = useCallback((policy: SecurityPolicy) => {
     setPolicies((prev) => [...prev, policy].sort((a, b) => a.priority - b.priority));
     setPolicyHistory((prev) => [
@@ -149,15 +163,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const updatePolicy = useCallback((policy: SecurityPolicy) => {
+    const nextVersion = policy.version + 1;
+    const updatedPolicy = { ...policy, version: nextVersion };
     setPolicies((prev) =>
-      prev.map((p) => (p.id === policy.id ? policy : p)).sort((a, b) => a.priority - b.priority)
+      prev.map((p) => (p.id === policy.id ? updatedPolicy : p)).sort((a, b) => a.priority - b.priority)
     );
     setPolicyHistory((prev) => [
       {
         id: `ph-${Date.now()}`,
         policyId: policy.id,
         policyName: policy.name,
-        changeSummary: `Updated rule conditions/decision (${policy.decision}, priority ${policy.priority}).`,
+        changeSummary: `Updated to v${nextVersion} (${policy.decision}, priority ${policy.priority}).`,
         changedBy: policy.author,
         timestamp: policy.updatedAt,
       },
@@ -185,6 +201,61 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       })
     );
   }, []);
+
+  const deletePolicy = useCallback((policyId: string) => {
+    setPolicies((prev) => {
+      const target = prev.find((p) => p.id === policyId);
+      if (target) {
+        setPolicyHistory((hist) => [
+          {
+            id: `ph-${Date.now()}`,
+            policyId: target.id,
+            policyName: target.name,
+            changeSummary: 'Policy removed from session demonstration registry.',
+            changedBy: 'Session Reviewer',
+            timestamp: new Date().toISOString(),
+          },
+          ...hist,
+        ]);
+      }
+      return prev.filter((p) => p.id !== policyId);
+    });
+  }, []);
+
+  const duplicatePolicy = useCallback(
+    (policyId: string): SecurityPolicy | null => {
+      const source = policies.find((p) => p.id === policyId);
+      if (!source) return null;
+      const now = new Date().toISOString();
+      const maxNum = policies.reduce((max, p) => {
+        const m = /^pol-(\d+)$/.exec(p.id);
+        return m ? Math.max(max, Number(m[1])) : max;
+      }, policies.length);
+      const copy: SecurityPolicy = {
+        ...source,
+        id: `pol-${String(maxNum + 1).padStart(3, '0')}`,
+        name: `${source.name} (Copy)`,
+        enabled: false,
+        version: 1,
+        updatedAt: now,
+        author: 'Session Reviewer',
+      };
+      setPolicies((prev) => [...prev, copy].sort((a, b) => a.priority - b.priority));
+      setPolicyHistory((hist) => [
+        {
+          id: `ph-${Date.now()}`,
+          policyId: copy.id,
+          policyName: copy.name,
+          changeSummary: `Duplicated from ${source.id} (created disabled for review).`,
+          changedBy: 'Session Reviewer',
+          timestamp: now,
+        },
+        ...hist,
+      ]);
+      return copy;
+    },
+    [policies]
+  );
 
   const updateThreatStatus = useCallback((threatId: string, status: ThreatTriageStatus) => {
     setThreats((prev) => prev.map((t) => (t.id === threatId ? { ...t, status } : t)));
@@ -392,11 +463,14 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addAgent,
         updateAgent,
         toggleAgentStatus,
+        setAgentOperationalStatus,
         policies,
         policyHistory,
         addPolicy,
         updatePolicy,
         togglePolicyEnabled,
+        deletePolicy,
+        duplicatePolicy,
         threats,
         updateThreatStatus,
         events,
