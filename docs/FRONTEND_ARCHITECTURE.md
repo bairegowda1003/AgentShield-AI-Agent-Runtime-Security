@@ -8,7 +8,7 @@ The AgentShield frontend is built as a modular React 18 + TypeScript single-page
 
 1. **Entry & Providers (`src/app/`)**
    - `providers.tsx`: Composes `MotionConfig reducedMotion="user"`, `ThemeProvider`, `ToastProvider`, and `AppStateProvider`.
-   - `router.tsx`: Renders `WelcomePage` directly at `/` and `/welcome`, `HowItWorksPage` at `/how-it-works`, and maps all 8 operational workspaces under `AppShell` using `React.lazy` and `Suspense` for secondary routes (`/agents`, `/policies`, `/threats`, `/architecture`, `/governance`, `/verification`, `/integrations`).
+   - `router.tsx`: Renders `WelcomePage` directly at `/` and `/welcome`, `HowItWorksPage` at `/how-it-works`, and maps all 8 operational workspaces under `AppShell` using `React.lazy` and `Suspense` for secondary routes (`/agents`, `/policies`, `/threats`, `/architecture`, `/governance`, `/verification`, `/integrations`). The `/architecture` module isolates `@xyflow/react` inside `ReactFlowProvider` with declarative layer zones, path filters, and deterministic flow simulation state.
 
 2. **Theme Isolation & Design Tokens (`src/styles/`)**
    - `tokens.css`: Defines the **Midnight Obsidian + Platinum** SOC palette (`#090C12`, `#0E121B`, `#131924`, `#252E3F`, `#32D9CA`, `#8B7CFF`) and crisp Light theme across all workspace views.
@@ -17,7 +17,7 @@ The AgentShield frontend is built as a modular React 18 + TypeScript single-page
 3. **State & Contexts (`src/contexts/`)**
    - `ThemeContext`: Persists Dark/Light mode in `localStorage` under `agentshield.theme` and toggles `html.dark` / `html.light`.
    - `ToastContext`: Non-blocking notification queue with auto-dismiss and accessible region semantics.
-   - `AppStateContext`: Synchronizes session state across workspaces (for example, registering/updating/suspending agents in `/agents` updates Command Center KPIs, Agent Health cards, Policy Simulator options, and agent detail activity/audit views; creating, editing, toggling, duplicating, or deleting policies in `/policies` updates `policyHistory` and the Policy Testing Playground; simulated security assessments prepend events to the Command Center feed & table; approvals append SHA-256 audit records).
+   - `AppStateContext`: Synchronizes session state across workspaces (for example, registering/updating/suspending agents in `/agents` updates Command Center KPIs, Agent Health cards, Policy Simulator options, and agent detail activity/audit views; creating, editing, toggling, duplicating, or deleting policies in `/policies` updates `policyHistory` and the Policy Testing Playground; updating threat triage status in `/threats` recalculates active threat counts and status charts across Command Center and Threat Studio; approving or rejecting pending requests in `/governance` updates pending counts, prepends a `SecurityEvent` to Command Center, and appends a SHA-256 chained `AuditRecord`; simulated security assessments prepend events to the Command Center feed & table).
 
 4. **Domain Models & Services (`src/types/`, `src/services/`)**
    - `domain.ts`: Strict TypeScript interfaces for every domain entity (`AgentIdentity`, `SecurityPolicy`, `ThreatDetection`, `SecurityEvent`, `ApprovalRequest`, `AuditRecord`, `VerificationScenario`, `BaselineComparisonRow`, `IntegrationConfig`).

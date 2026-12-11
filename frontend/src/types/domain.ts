@@ -9,9 +9,16 @@ export type ThreatCategory =
   | 'UNAUTHORIZED_TOOL_INVOCATION'
   | 'SENSITIVE_DATA_EXPOSURE'
   | 'SUSPICIOUS_EXECUTION_PATTERN'
-  | 'PRIVILEGE_ESCALATION';
+  | 'PRIVILEGE_ESCALATION'
+  | 'MALICIOUS_TOOL_ARGUMENTS'
+  | 'IDENTITY_VERIFICATION_FAILURE';
 
-export type ThreatTriageStatus = 'OPEN' | 'INVESTIGATING' | 'CONTAINED' | 'DISMISSED';
+export type ThreatTriageStatus =
+  | 'OPEN'
+  | 'INVESTIGATING'
+  | 'RESOLVED'
+  | 'CONTAINED'
+  | 'DISMISSED';
 export type TestRunStatus = 'IDLE' | 'RUNNING' | 'PASS' | 'FAIL' | 'UNKNOWN';
 export type IntegrationConnectionStatus = 'DISCONNECTED_DEMO' | 'CONFIGURED_LOCAL' | 'UNREACHABLE';
 
@@ -128,19 +135,33 @@ export interface ThreatDetection {
   status: ThreatTriageStatus;
   agentId: string;
   agentName: string;
+  detectionSource: string;
+  requestedTool: string;
+  requestedAction: string;
   affectedResource: string;
   title: string;
   summary: string;
   evidencePayload: string;
+  indicators: string[];
   detectionRule: string;
+  relatedPolicyId: string;
+  relatedPolicyName: string;
   confidenceScore: number;
   recommendedResponse: string;
+  investigationSteps: string[];
+  relatedAuditIds: string[];
+  triageNote?: string;
+  triagedAt?: string;
   isDemo: boolean;
 }
+
+export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
 
 export interface ApprovalRequest {
   id: string;
   timestamp: string;
+  expiresAt: string;
+  expirySummary: string;
   agentId: string;
   agentName: string;
   requestedAction: string;
@@ -148,9 +169,14 @@ export interface ApprovalRequest {
   toolName: string;
   riskLevel: SeverityLevel;
   reasonForApproval: string;
+  riskFactors: string[];
+  decisionTrace: string[];
   payloadPreview: string;
+  relatedPolicyId: string;
   policyTriggered: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  relatedEventId?: string;
+  relatedThreatId?: string;
+  status: ApprovalStatus;
   reviewedBy?: string;
   reviewedAt?: string;
   reviewerNote?: string;
@@ -161,10 +187,16 @@ export interface AuditRecord {
   id: string;
   sequence: number;
   timestamp: string;
+  agentId: string;
   agentName: string;
   tool: string;
   action: string;
   decision: DecisionType;
+  severity: SeverityLevel;
+  policyMatched: string;
+  relatedApprovalId?: string;
+  relatedThreatId?: string;
+  relatedEventId?: string;
   previousHash: string;
   currentHash: string;
   verificationStatus: 'VALID' | 'TAMPERED';
