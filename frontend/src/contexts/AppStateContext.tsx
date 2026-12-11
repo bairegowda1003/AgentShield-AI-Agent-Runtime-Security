@@ -5,6 +5,7 @@ import type {
   ApprovalRequest,
   AuditRecord,
   BaselineComparisonRow,
+  DecisionType,
   HistoricalTestRun,
   IntegrationConfig,
   PolicyHistoryEntry,
@@ -54,7 +55,7 @@ interface AppStateContextValue {
   duplicatePolicy: (policyId: string) => SecurityPolicy | null;
 
   threats: ThreatDetection[];
-  updateThreatStatus: (threatId: string, status: ThreatTriageStatus) => void;
+  updateThreatStatus: (threatId: string, status: ThreatTriageStatus, note?: string) => void;
 
   events: SecurityEvent[];
   prependEvent: (event: SecurityEvent) => void;
@@ -257,9 +258,24 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [policies]
   );
 
-  const updateThreatStatus = useCallback((threatId: string, status: ThreatTriageStatus) => {
-    setThreats((prev) => prev.map((t) => (t.id === threatId ? { ...t, status } : t)));
-  }, []);
+  const updateThreatStatus = useCallback(
+    (threatId: string, status: ThreatTriageStatus, note?: string) => {
+      const now = new Date().toISOString();
+      setThreats((prev) =>
+        prev.map((t) =>
+          t.id === threatId
+            ? {
+                ...t,
+                status,
+                triagedAt: now,
+                triageNote: note !== undefined && note.trim() ? note.trim() : t.triageNote,
+              }
+            : t
+        )
+      );
+    },
+    []
+  );
 
   const prependEvent = useCallback((event: SecurityEvent) => {
     setEvents((prev) => [event, ...prev].slice(0, 30));
@@ -268,6 +284,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const resolveApproval = useCallback(
     async (id: string, decision: 'APPROVED' | 'REJECTED', note: string) => {
       const target = approvals.find((a) => a.id === id);
+      if (!target || target.status !== 'PENDING') return;
       const now = new Date().toISOString();
 
       setApprovals((prev) =>
@@ -278,48 +295,76 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 status: decision,
                 reviewedBy: 'Baire Gowda (Reviewer)',
                 reviewedAt: now,
-                reviewerNote: note || (decision === 'APPROVED' ? 'Approved in session.' : 'Rejected in session.'),
+                reviewerNote:
+                  note || (decision === 'APPROVED' ? 'Approved in session.' : 'Rejected in session.'),
               }
             : item
         )
       );
 
-      if (target) {
-        const lastRecord = auditRecords[auditRecords.length - 1];
-        const prevHash =
-          lastRecord?.currentHash ??
-          '0000000000000000000000000000000000000000000000000000000000000000';
-        const sequence = (lastRecord?.sequence ?? 0) + 1;
-        const auditDecision = decision === 'APPROVED' ? 'ALLOW' : 'BLOCK';
-        const actionDesc = `${decision} human gate: ${target.requestedAction}`;
-        const payload = buildAuditPayloadString({
+      const eventId = `evt-${Math.floor(9200 + Math.random() * 700)}`;
+      const lastRecord = auditRecords[auditRecords.length - 1];
+      const prevHash =
+        lastRecord?.currentHash ??
+        '0000000000000000000000000000000000000000000000000000000000000000';
+      const sequence = (lastRecord?.sequence ?? 0) + 1;
+      const auditDecision: DecisionType = decision === 'APPROVED' ? 'ALLOW' : 'BLOCK';
+      const actionDesc = `${decision} human gate: ${target.requestedAction}`;
+      const payload = buildAuditPayloadString({
+        sequence,
+        timestamp: now,
+        agentName: target.agentName,
+        tool: target.toolName,
+        action: actionDesc,
+        decision: auditDecision,
+        previousHash: prevHash,
+      });
+      const currentHash = await computeSha256Hex(payload);
+
+      setEvents((prev) =>
+        [
+          {
+            id: eventId,
+            timestamp: now,
+            agentId: target.agentId,
+            agentName: target.agentName,
+            eventType: decision === 'APPROVED' ? 'Approval Granted (Demo)' : 'Approval Rejected (Demo)',
+            resource: target.targetResource,
+            tool: target.toolName,
+            decision: auditDecision,
+            severity: target.riskLevel,
+            summary: `${decision} human governance request ${target.id}: ${target.requestedAction}`,
+            payloadExcerpt: target.payloadPreview,
+            latencyMs: 12,
+            policyMatched: target.relatedPolicyId,
+            isDemo: true,
+          },
+          ...prev,
+        ].slice(0, 30)
+      );
+
+      setAuditRecords((prev) => [
+        ...prev,
+        {
+          id: `aud-${String(sequence).padStart(4, '0')}`,
           sequence,
           timestamp: now,
+          agentId: target.agentId,
           agentName: target.agentName,
           tool: target.toolName,
           action: actionDesc,
           decision: auditDecision,
+          severity: target.riskLevel,
+          policyMatched: target.relatedPolicyId,
+          relatedApprovalId: target.id,
+          relatedThreatId: target.relatedThreatId,
+          relatedEventId: eventId,
           previousHash: prevHash,
-        });
-        const currentHash = await computeSha256Hex(payload);
-
-        setAuditRecords((prev) => [
-          ...prev,
-          {
-            id: `aud-${String(sequence).padStart(4, '0')}`,
-            sequence,
-            timestamp: now,
-            agentName: target.agentName,
-            tool: target.toolName,
-            action: actionDesc,
-            decision: auditDecision,
-            previousHash: prevHash,
-            currentHash,
-            verificationStatus: 'VALID',
-            isDemo: true,
-          },
-        ]);
-      }
+          currentHash,
+          verificationStatus: 'VALID',
+          isDemo: true,
+        },
+      ]);
     },
     [approvals, auditRecords]
   );

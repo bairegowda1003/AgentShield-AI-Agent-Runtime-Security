@@ -2,6 +2,7 @@ import React from 'react';
 import type {
   AgentIdentityStatus,
   AgentStatus,
+  ApprovalStatus,
   DecisionType,
   SeverityLevel,
   TestRunStatus,
@@ -102,10 +103,25 @@ export function ThreatStatusBadge({ status }: { status: ThreatTriageStatus }) {
   const map: Record<ThreatTriageStatus, BadgeVariant> = {
     OPEN: 'critical',
     INVESTIGATING: 'warning',
+    RESOLVED: 'success',
     CONTAINED: 'success',
     DISMISSED: 'neutral',
   };
   return <StatusBadge variant={map[status]}>{status}</StatusBadge>;
+}
+
+export function ApprovalStatusBadge({ status }: { status: ApprovalStatus }) {
+  const map: Record<ApprovalStatus, BadgeVariant> = {
+    PENDING: 'warning',
+    APPROVED: 'success',
+    REJECTED: 'critical',
+    EXPIRED: 'neutral',
+  };
+  return (
+    <StatusBadge variant={map[status]} dot={status === 'PENDING'}>
+      {status}
+    </StatusBadge>
+  );
 }
 
 export function TestStatusBadge({ status }: { status: TestRunStatus }) {

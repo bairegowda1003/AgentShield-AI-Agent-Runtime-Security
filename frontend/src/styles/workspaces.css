@@ -446,6 +446,62 @@
   background: var(--accent-primary-dim);
 }
 
+/* Threat Detection Studio Extended Grids */
+.threat-category-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.threat-analysis-top-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.threat-analysis-bottom-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.threat-demo-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1240px) {
+  .threat-category-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .threat-analysis-bottom-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1020px) {
+  .threat-analysis-top-grid,
+  .threat-demo-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 780px) {
+  .threat-analysis-bottom-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .threat-category-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Architecture Flow Canvas */
 .architecture-layout {
   display: grid;
@@ -498,6 +554,105 @@
   outline-offset: 2px;
 }
 
+.arch-node-card.sim-active {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--accent-primary-dim), var(--shadow-shield);
+}
+
+.arch-node-card.sim-visited {
+  border-color: var(--status-success);
+}
+
+.arch-node-card.sim-blocked {
+  border-color: var(--status-critical);
+  box-shadow: 0 0 0 3px var(--status-critical-bg);
+}
+
+.arch-node-card.sim-review {
+  border-color: var(--status-warning);
+  box-shadow: 0 0 0 3px var(--status-warning-dim);
+}
+
+.arch-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.flow-scenario-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.flow-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.flow-step-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface-secondary);
+  text-align: left;
+  transition: border-color var(--duration-fast), background-color var(--duration-fast);
+}
+
+.flow-step-card:hover {
+  border-color: var(--border-strong);
+}
+
+.flow-step-card.visited {
+  border-color: var(--accent-primary-border);
+}
+
+.flow-step-card.current {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-dim);
+}
+
+.arch-layers-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.arch-tech-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1260px) {
+  .flow-scenario-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .arch-tech-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .flow-scenario-grid,
+  .flow-steps-grid,
+  .arch-layers-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .flow-scenario-grid,
+  .flow-steps-grid,
+  .arch-layers-grid,
+  .arch-tech-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Audit Hash Chain Timeline */
 .audit-chain-list {
   display: flex;
@@ -536,6 +691,64 @@
 
 @media (max-width: 640px) {
   .hash-link-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Governance HITL Pipeline */
+.gov-workflow-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+}
+
+.gov-stage-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gov-stage-wrap > .topology-node-btn {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.gov-stage-arrow {
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.gov-safeguard-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 1260px) {
+  .gov-workflow-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .gov-stage-arrow {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .gov-safeguard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .gov-workflow-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 460px) {
+  .gov-workflow-grid {
     grid-template-columns: 1fr;
   }
 }

@@ -1,6 +1,6 @@
 # Development Status
 
-**Milestone:** Policy Enforcement Studio (`/policies`), Agent Identity Studio (`/agents`) & Security Command Center  
+**Milestone:** Approval & Audit Center (`/governance`), Agent Architecture (`/architecture`), Threat Detection Studio (`/threats`), Policy Enforcement Studio (`/policies`), Agent Identity Studio (`/agents`) & Security Command Center  
 **Last Updated:** December 2026
 
 ## Completed in This Milestone
@@ -33,7 +33,29 @@
   - React Hook Form + Zod validated Create/Edit Policy modal (`category`, `priority`, `targetAgents`, `toolPattern`, `conditionExpression`, `decision`, `rationale`, `enabled`)
   - Interactive Frontend Demonstration Policy Testing Playground evaluating deterministic demo rules with matched policy, decision, explanation, evaluated conditions, priority, and timestamp
   - Slide-over Policy Details drawer with metadata, version info & version history, simulated decision history, and **Enable/Disable**, **Edit**, **Duplicate**, and confirmed **Delete** actions
-- [x] Workspaces 04–08 (`/threats`, `/architecture`, `/governance`, `/verification`, `/integrations`) preserved and operational with demonstration fixtures
+- [x] **Workspace 04 – Threat Detection Studio (`/threats`):**
+  - Modularized across `ThreatDetectionPage.tsx`, `ThreatAnalysisCharts.tsx`, `ThreatInvestigationDrawer.tsx`, `ThreatDetectionDemoPanel.tsx`, and `threatConstants.ts`
+  - Overview with 5 KPI cards (*Total Detected Threats*, *Critical Threats*, *High-Severity Threats*, *Investigating*, *Resolved Threats*) and explicit `DEMO DATA / SIMULATED ENVIRONMENT` labeling
+  - 8 interactive Threat Categories (*Direct Prompt Injection*, *Indirect Prompt Injection*, *Unauthorized Tool Invocation*, *Sensitive Data Exposure*, *Suspicious Agent Behaviour*, *Privilege Escalation*, *Malicious Tool Arguments*, *Identity Verification Failure*)
+  - Sortable, searchable, filterable, and paginated Threat Registry (`DataTable` + responsive mobile cards) covering Threat ID, Threat Name, Category, Severity, Associated Agent, Detection Source, Detection Time, Investigation Status, and Actions
+  - 5 Recharts visualizations (*Threat Activity Over Time*, *Threat Distribution by Category*, *Severity Distribution*, *Threat Status Distribution*, *Most Frequently Affected Agents*)
+  - Slide-over Threat Investigation Drawer showing agent identity, requested tool/action, indicators, captured payload, matched rule, related policy, investigation steps, audit/event references, and confirmed **Mark Investigating**, **Resolve**, and **Reopen** actions synchronized with `AppStateContext` & Command Center
+  - Controlled non-executing Pattern Detection Demonstration panel matching sample inputs deterministically in the browser
+- [x] **Workspace 05 – Interactive Agent Architecture (`/architecture`):**
+  - Modularized across `AgentArchitecturePage.tsx`, `ArchitectureCanvas.tsx`, `ArchitectureNodes.tsx`, `NodeInspectorPanel.tsx`, `RequestFlowSimulatorPanel.tsx`, `TechnologyStackSection.tsx`, and `architectureConstants.ts`
+  - Interactive React Flow (`@xyflow/react`) 11-node control-plane architecture (*User / Application*, *Autonomous AI Agent*, *Agent Identity Verification*, *AgentShield Security Gateway*, *Policy Enforcement Engine*, *Threat Detection Engine*, *Human Approval Manager*, *External Tools and APIs*, *Audit and Event Engine*, *PostgreSQL Database*, *Observability Layer*) plus *Agent-to-Tool Graph* mode
+  - Visual separation of 6 security layers (*Agent Layer*, *Identity & Security Layer*, *Policy & Threat Inspection Layer*, *Governance Layer*, *Tool & Infrastructure Layer*, *Audit & Observability Layer*) with clickable layer spotlight filters
+  - Color-coded directional edges (`ALLOW` green, `BLOCK` red, `REVIEW` amber, `Normal Processing` cyan), interactive **Zoom In**, **Zoom Out**, **Fit View**, **Reset Layout**, node dragging, and connection highlighting controls
+  - Controlled Request Flow Simulator with 5 deterministic scenarios (*Normal authorized tool request*, *Unauthorized tool request*, *Prompt injection attempt*, *Sensitive information exposure*, *High-risk action requiring human approval*) animating step-by-step across canvas nodes and trace cards with **Run Scenario**, **Stop / Reset**, and step jump
+  - Detailed Node Inspector displaying purpose, responsibilities, inputs, outputs, security role, related technologies, and current implementation status, paired with an 8-item Technology Stack mapping distinguishing implemented frontend UI from planned backend/runtime services
+- [x] **Workspace 06 – Approval & Audit Center (`/governance`):**
+  - Modularized across `GovernancePage.tsx`, `GovernanceWorkflowSection.tsx`, `ApprovalDetailDrawer.tsx`, `AuditDetailDrawer.tsx`, and `governanceConstants.ts`
+  - Approval Management supporting `PENDING`, `APPROVED`, `REJECTED`, and `EXPIRED` requests with 5 KPI statistics cards (*Total Requests*, *Pending Approvals*, *Approved*, *Rejected*, *Expired*), search, status/risk filters, sorting, pagination, mobile stacked cards, and Approval History log
+  - Slide-over Approval Detail Drawer displaying request metadata, expiry SLA, associated agent identity, risk assessment factors, decision trace, payload preview, related policy, linked audit records, and mandatory-reason confirmation dialogs for **Approve** / **Reject** (updating `approvals`, `events`, and appending SHA-256 `auditRecords` in `AppStateContext`)
+  - Interactive 7-stage Human-in-the-Loop Governance pipeline (`AI Agent Request → Security Gateway → Policy Evaluation → Risk Assessment → Human Approval → Allow or Reject → Audit Record`) explaining high-risk triggers and fail-closed approval expiry
+  - Audit Explorer featuring search, Decision/Severity/Integrity filters, sorting, pagination, visual Chain View and Table View, and a slide-over Audit Detail Drawer with full SHA-256 hash comparison and linked Agent/Policy/Approval/Threat/Event relationship inspection
+  - Controlled SHA-256 Audit Integrity Demonstration computing sequential Web Crypto digests in-browser with **Verify Hash Chain**, **Simulate Tamper**, and **Restore Valid Chain** controls
+- [x] Workspaces 07–08 (`/verification`, `/integrations`) preserved and operational with demonstration fixtures
 - [x] Production TypeScript check (`tsc --noEmit`) and Vite bundle build (`npm run build`) verified with zero errors
 
 ## Demo Data Limitations & Remaining Work
