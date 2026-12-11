@@ -1,0 +1,172 @@
+import React from 'react';
+import { NavLink } from 'react-router-dom';
+import {
+  Activity,
+  Bot,
+  ChevronLeft,
+  ChevronRight,
+  FileCheck2,
+  FlaskConical,
+  Network,
+  PlugZap,
+  Scale,
+  Settings,
+  ShieldAlert,
+} from 'lucide-react';
+import { motion } from 'motion/react';
+import { AgentShieldLogo } from '@/components/navigation/AgentShieldLogo';
+import { WORKSPACE_ROUTES } from '@/components/navigation/workspaceMeta';
+import { useAppState } from '@/contexts/AppStateContext';
+
+interface SidebarProps {
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
+  onOpenSettings: () => void;
+}
+
+function WorkspaceIcon({ path }: { path: string }) {
+  switch (path) {
+    case '/dashboard':
+      return <Activity size={18} />;
+    case '/agents':
+      return <Bot size={18} />;
+    case '/policies':
+      return <FileCheck2 size={18} />;
+    case '/threats':
+      return <ShieldAlert size={18} />;
+    case '/architecture':
+      return <Network size={18} />;
+    case '/governance':
+      return <Scale size={18} />;
+    case '/verification':
+      return <FlaskConical size={18} />;
+    default:
+      return <PlugZap size={18} />;
+  }
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  collapsed,
+  onToggleCollapse,
+  mobileOpen,
+  onCloseMobile,
+  onOpenSettings,
+}) => {
+  const { environment, approvals, threats } = useAppState();
+  const pendingCount = approvals.filter((a) => a.status === 'PENDING').length;
+  const openThreatsCount = threats.filter((t) => t.status === 'OPEN').length;
+
+  const operationsRoutes = WORKSPACE_ROUTES.filter((r) => r.group === 'OPERATIONS');
+  const governanceRoutes = WORKSPACE_ROUTES.filter((r) => r.group === 'GOVERNANCE & LAB');
+
+  const renderGroup = (title: string, items: typeof WORKSPACE_ROUTES) => (
+    <div>
+      <div className="nav-section-label">{title}</div>
+      <div className="nav-list">
+        {items.map((item) => {
+          const badge =
+            item.path === '/governance' && pendingCount > 0
+              ? pendingCount
+              : item.path === '/threats' && openThreatsCount > 0
+                ? openThreatsCount
+                : null;
+
+          return (
+            <NavLink
+              key={item.path}
+              to={item.path}
+              onClick={onCloseMobile}
+              title={collapsed ? item.label : undefined}
+              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+            >
+              {({ isActive }) => (
+                <>
+                  {isActive && (
+                    <motion.span
+                      layoutId="sidebar-active-indicator"
+                      className="nav-item-indicator"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    />
+                  )}
+                  <WorkspaceIcon path={item.path} />
+                  <span className="nav-item-text">{item.shortLabel}</span>
+                  {badge !== null && <span className="nav-item-badge">{badge}</span>}
+                </>
+              )}
+            </NavLink>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {mobileOpen && (
+        <div className="sidebar-backdrop" onClick={onCloseMobile} aria-hidden="true" />
+      )}
+      <aside
+        className={`sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}
+        aria-label="Primary workspace navigation"
+      >
+        <div className="sidebar-brand">
+          <NavLink to="/dashboard" className="brand-link" onClick={onCloseMobile}>
+            <AgentShieldLogo size={32} />
+            <div className="brand-text">
+              <span className="brand-name">AgentShield</span>
+              <span className="brand-subtitle">AI Agent Security Platform</span>
+            </div>
+          </NavLink>
+          <button
+            type="button"
+            className="sidebar-collapse-btn"
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {collapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+          </button>
+        </div>
+
+        <div className="sidebar-env-card" title={`Active mode: ${environment}`}>
+          <span className="env-dot status-dot-live" aria-hidden="true" />
+          <div className="sidebar-env-info">
+            <span className="sidebar-env-label">Active Environment</span>
+            <span className="sidebar-env-value">{environment}</span>
+          </div>
+        </div>
+
+        <nav className="sidebar-nav">
+          {renderGroup('Security Operations', operationsRoutes)}
+          {renderGroup('Governance & Lab', governanceRoutes)}
+        </nav>
+
+        <div className="sidebar-footer">
+          <button
+            type="button"
+            className="sidebar-settings-btn"
+            onClick={() => {
+              onCloseMobile();
+              onOpenSettings();
+            }}
+            title={collapsed ? 'Settings' : undefined}
+          >
+            <Settings size={17} />
+            <span>Settings</span>
+          </button>
+          <div className="sidebar-user-card">
+            <span className="user-avatar" aria-hidden="true">
+              BG
+            </span>
+            <div className="sidebar-user-meta">
+              <span className="sidebar-user-name">Baire Gowda</span>
+              <span className="sidebar-user-role">MCA Security Lead</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+};

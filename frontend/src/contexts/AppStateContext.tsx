@@ -1,0 +1,433 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import type {
+  AgentIdentity,
+  AppNotification,
+  ApprovalRequest,
+  AuditRecord,
+  BaselineComparisonRow,
+  HistoricalTestRun,
+  IntegrationConfig,
+  PolicyHistoryEntry,
+  SecurityEvent,
+  SecurityPolicy,
+  ThreatDetection,
+  ThreatTriageStatus,
+  VerificationScenario,
+} from '@/types/domain';
+import {
+  DEMO_AGENTS,
+  DEMO_APPROVALS,
+  DEMO_EVENTS,
+  DEMO_HISTORICAL_RUNS,
+  DEMO_INTEGRATIONS,
+  DEMO_NOTIFICATIONS,
+  DEMO_POLICIES,
+  DEMO_POLICY_HISTORY,
+  DEMO_THREATS,
+  DEMO_VERIFICATION_SCENARIOS,
+  ILLUSTRATIVE_BASELINE_COMPARISON,
+} from '@/services/mock/demoData';
+import { buildHashChainedAuditRecords } from '@/services/api/agentshieldApi';
+import { buildAuditPayloadString, computeSha256Hex } from '@/utils/hash';
+
+export type EnvironmentProfile = 'Sandbox Demo' | 'Local FastAPI (Disconnected)';
+
+interface AppStateContextValue {
+  environment: EnvironmentProfile;
+  setEnvironment: (env: EnvironmentProfile) => void;
+  lastRefreshedAt: string;
+  isRefreshing: boolean;
+  refreshDashboard: () => void;
+
+  agents: AgentIdentity[];
+  addAgent: (agent: AgentIdentity) => void;
+  updateAgent: (agent: AgentIdentity) => void;
+  toggleAgentStatus: (agentId: string) => void;
+
+  policies: SecurityPolicy[];
+  policyHistory: PolicyHistoryEntry[];
+  addPolicy: (policy: SecurityPolicy) => void;
+  updatePolicy: (policy: SecurityPolicy) => void;
+  togglePolicyEnabled: (policyId: string) => void;
+
+  threats: ThreatDetection[];
+  updateThreatStatus: (threatId: string, status: ThreatTriageStatus) => void;
+
+  events: SecurityEvent[];
+  prependEvent: (event: SecurityEvent) => void;
+
+  approvals: ApprovalRequest[];
+  resolveApproval: (id: string, decision: 'APPROVED' | 'REJECTED', note: string) => Promise<void>;
+
+  auditRecords: AuditRecord[];
+  tamperSimulated: boolean;
+  simulateAuditTamper: () => void;
+  verifyAuditChain: () => Promise<{ valid: boolean; brokenSequence: number | null }>;
+  restoreAuditChain: () => Promise<void>;
+
+  scenarios: VerificationScenario[];
+  historicalRuns: HistoricalTestRun[];
+  baselines: BaselineComparisonRow[];
+  runVerificationScenario: (scenarioId: string) => Promise<void>;
+  runAllVerificationScenarios: () => Promise<void>;
+
+  integrations: IntegrationConfig[];
+  updateIntegration: (config: IntegrationConfig) => void;
+
+  notifications: AppNotification[];
+  markAllNotificationsRead: () => void;
+  markNotificationRead: (id: string) => void;
+
+  resetDemoSession: () => void;
+}
+
+const AppStateContext = createContext<AppStateContextValue | null>(null);
+
+export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [environment, setEnvironment] = useState<EnvironmentProfile>('Sandbox Demo');
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string>(() => new Date().toISOString());
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const [agents, setAgents] = useState<AgentIdentity[]>(DEMO_AGENTS);
+  const [policies, setPolicies] = useState<SecurityPolicy[]>(DEMO_POLICIES);
+  const [policyHistory, setPolicyHistory] = useState<PolicyHistoryEntry[]>(DEMO_POLICY_HISTORY);
+  const [threats, setThreats] = useState<ThreatDetection[]>(DEMO_THREATS);
+  const [events, setEvents] = useState<SecurityEvent[]>(DEMO_EVENTS);
+  const [approvals, setApprovals] = useState<ApprovalRequest[]>(DEMO_APPROVALS);
+  const [auditRecords, setAuditRecords] = useState<AuditRecord[]>([]);
+  const [tamperSimulated, setTamperSimulated] = useState(false);
+
+  const [scenarios, setScenarios] = useState<VerificationScenario[]>(DEMO_VERIFICATION_SCENARIOS);
+  const [historicalRuns, setHistoricalRuns] = useState<HistoricalTestRun[]>(DEMO_HISTORICAL_RUNS);
+  const [baselines] = useState<BaselineComparisonRow[]>(ILLUSTRATIVE_BASELINE_COMPARISON);
+  const [integrations, setIntegrations] = useState<IntegrationConfig[]>(DEMO_INTEGRATIONS);
+  const [notifications, setNotifications] = useState<AppNotification[]>(DEMO_NOTIFICATIONS);
+
+  useEffect(() => {
+    void buildHashChainedAuditRecords().then(setAuditRecords);
+  }, []);
+
+  const refreshDashboard = useCallback(() => {
+    setIsRefreshing(true);
+    window.setTimeout(() => {
+      setLastRefreshedAt(new Date().toISOString());
+      setIsRefreshing(false);
+    }, 450);
+  }, []);
+
+  const addAgent = useCallback((agent: AgentIdentity) => {
+    setAgents((prev) => [agent, ...prev]);
+  }, []);
+
+  const updateAgent = useCallback((agent: AgentIdentity) => {
+    setAgents((prev) => prev.map((a) => (a.id === agent.id ? agent : a)));
+  }, []);
+
+  const toggleAgentStatus = useCallback((agentId: string) => {
+    setAgents((prev) =>
+      prev.map((a) => {
+        if (a.id !== agentId) return a;
+        const nextStatus = a.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+        return { ...a, status: nextStatus, lastSeenAt: new Date().toISOString() };
+      })
+    );
+  }, []);
+
+  const addPolicy = useCallback((policy: SecurityPolicy) => {
+    setPolicies((prev) => [...prev, policy].sort((a, b) => a.priority - b.priority));
+    setPolicyHistory((prev) => [
+      {
+        id: `ph-${Date.now()}`,
+        policyId: policy.id,
+        policyName: policy.name,
+        changeSummary: `Created policy with ${policy.decision} decision at priority ${policy.priority}.`,
+        changedBy: policy.author,
+        timestamp: policy.updatedAt,
+      },
+      ...prev,
+    ]);
+  }, []);
+
+  const updatePolicy = useCallback((policy: SecurityPolicy) => {
+    setPolicies((prev) =>
+      prev.map((p) => (p.id === policy.id ? policy : p)).sort((a, b) => a.priority - b.priority)
+    );
+    setPolicyHistory((prev) => [
+      {
+        id: `ph-${Date.now()}`,
+        policyId: policy.id,
+        policyName: policy.name,
+        changeSummary: `Updated rule conditions/decision (${policy.decision}, priority ${policy.priority}).`,
+        changedBy: policy.author,
+        timestamp: policy.updatedAt,
+      },
+      ...prev,
+    ]);
+  }, []);
+
+  const togglePolicyEnabled = useCallback((policyId: string) => {
+    setPolicies((prev) =>
+      prev.map((p) => {
+        if (p.id !== policyId) return p;
+        const nextEnabled = !p.enabled;
+        setPolicyHistory((hist) => [
+          {
+            id: `ph-${Date.now()}`,
+            policyId: p.id,
+            policyName: p.name,
+            changeSummary: nextEnabled ? 'Policy enabled.' : 'Policy disabled.',
+            changedBy: 'Session Reviewer',
+            timestamp: new Date().toISOString(),
+          },
+          ...hist,
+        ]);
+        return { ...p, enabled: nextEnabled, updatedAt: new Date().toISOString() };
+      })
+    );
+  }, []);
+
+  const updateThreatStatus = useCallback((threatId: string, status: ThreatTriageStatus) => {
+    setThreats((prev) => prev.map((t) => (t.id === threatId ? { ...t, status } : t)));
+  }, []);
+
+  const prependEvent = useCallback((event: SecurityEvent) => {
+    setEvents((prev) => [event, ...prev].slice(0, 30));
+  }, []);
+
+  const resolveApproval = useCallback(
+    async (id: string, decision: 'APPROVED' | 'REJECTED', note: string) => {
+      const target = approvals.find((a) => a.id === id);
+      const now = new Date().toISOString();
+
+      setApprovals((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                status: decision,
+                reviewedBy: 'Baire Gowda (Reviewer)',
+                reviewedAt: now,
+                reviewerNote: note || (decision === 'APPROVED' ? 'Approved in session.' : 'Rejected in session.'),
+              }
+            : item
+        )
+      );
+
+      if (target) {
+        const lastRecord = auditRecords[auditRecords.length - 1];
+        const prevHash =
+          lastRecord?.currentHash ??
+          '0000000000000000000000000000000000000000000000000000000000000000';
+        const sequence = (lastRecord?.sequence ?? 0) + 1;
+        const auditDecision = decision === 'APPROVED' ? 'ALLOW' : 'BLOCK';
+        const actionDesc = `${decision} human gate: ${target.requestedAction}`;
+        const payload = buildAuditPayloadString({
+          sequence,
+          timestamp: now,
+          agentName: target.agentName,
+          tool: target.toolName,
+          action: actionDesc,
+          decision: auditDecision,
+          previousHash: prevHash,
+        });
+        const currentHash = await computeSha256Hex(payload);
+
+        setAuditRecords((prev) => [
+          ...prev,
+          {
+            id: `aud-${String(sequence).padStart(4, '0')}`,
+            sequence,
+            timestamp: now,
+            agentName: target.agentName,
+            tool: target.toolName,
+            action: actionDesc,
+            decision: auditDecision,
+            previousHash: prevHash,
+            currentHash,
+            verificationStatus: 'VALID',
+            isDemo: true,
+          },
+        ]);
+      }
+    },
+    [approvals, auditRecords]
+  );
+
+  const simulateAuditTamper = useCallback(() => {
+    setTamperSimulated(true);
+    setAuditRecords((prev) =>
+      prev.map((rec, idx) =>
+        idx === 1
+          ? {
+              ...rec,
+              action: 'EGRESS external-partner@vendor.example (MODIFIED RECORD)',
+            }
+          : rec
+      )
+    );
+  }, []);
+
+  const verifyAuditChain = useCallback(async () => {
+    let brokenSequence: number | null = null;
+    let expectedPrev = '0000000000000000000000000000000000000000000000000000000000000000';
+    const verifiedRecords: AuditRecord[] = [];
+
+    for (const rec of auditRecords) {
+      const payload = buildAuditPayloadString({
+        sequence: rec.sequence,
+        timestamp: rec.timestamp,
+        agentName: rec.agentName,
+        tool: rec.tool,
+        action: rec.action,
+        decision: rec.decision,
+        previousHash: rec.previousHash,
+      });
+      const recomputed = await computeSha256Hex(payload);
+      const isChainOk = rec.previousHash === expectedPrev && recomputed === rec.currentHash;
+      if (!isChainOk && brokenSequence === null) {
+        brokenSequence = rec.sequence;
+      }
+      verifiedRecords.push({
+        ...rec,
+        verificationStatus: isChainOk ? 'VALID' : 'TAMPERED',
+      });
+      expectedPrev = rec.currentHash;
+    }
+
+    setAuditRecords(verifiedRecords);
+    return { valid: brokenSequence === null, brokenSequence };
+  }, [auditRecords]);
+
+  const restoreAuditChain = useCallback(async () => {
+    const clean = await buildHashChainedAuditRecords();
+    setAuditRecords(clean);
+    setTamperSimulated(false);
+  }, []);
+
+  const runVerificationScenario = useCallback(async (scenarioId: string) => {
+    setScenarios((prev) =>
+      prev.map((sc) => (sc.id === scenarioId ? { ...sc, status: 'RUNNING' } : sc))
+    );
+
+    const start = performance.now();
+    await new Promise((resolve) => window.setTimeout(resolve, 650));
+    const duration = Math.max(8, Math.round(performance.now() - start));
+    const now = new Date().toISOString();
+
+    setScenarios((prev) =>
+      prev.map((sc) => {
+        if (sc.id !== scenarioId) return sc;
+        const evidence =
+          sc.code === 'TEST-08'
+            ? 'Browser Web Crypto SHA-256 chain check verified tamper detection at mutated link.'
+            : `Simulated control assertion passed in ${duration}ms (${sc.category}).`;
+
+        setHistoricalRuns((runs) => [
+          {
+            id: `run-${Date.now()}`,
+            scenarioCode: sc.code,
+            scenarioTitle: sc.title,
+            status: 'PASS',
+            durationMs: duration,
+            executedAt: now,
+            mode: 'SIMULATED_FRONTEND',
+          },
+          ...runs.slice(0, 14),
+        ]);
+
+        return {
+          ...sc,
+          status: 'PASS',
+          durationMs: duration,
+          lastRunAt: now,
+          evidenceSummary: evidence,
+        };
+      })
+    );
+  }, []);
+
+  const runAllVerificationScenarios = useCallback(async () => {
+    for (const sc of scenarios) {
+      await runVerificationScenario(sc.id);
+    }
+  }, [scenarios, runVerificationScenario]);
+
+  const updateIntegration = useCallback((config: IntegrationConfig) => {
+    setIntegrations((prev) => prev.map((item) => (item.id === config.id ? config : item)));
+  }, []);
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }, []);
+
+  const markNotificationRead = useCallback((id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  }, []);
+
+  const resetDemoSession = useCallback(() => {
+    setAgents(DEMO_AGENTS);
+    setPolicies(DEMO_POLICIES);
+    setPolicyHistory(DEMO_POLICY_HISTORY);
+    setThreats(DEMO_THREATS);
+    setEvents(DEMO_EVENTS);
+    setApprovals(DEMO_APPROVALS);
+    setScenarios(DEMO_VERIFICATION_SCENARIOS);
+    setHistoricalRuns(DEMO_HISTORICAL_RUNS);
+    setIntegrations(DEMO_INTEGRATIONS);
+    setNotifications(DEMO_NOTIFICATIONS);
+    setTamperSimulated(false);
+    void buildHashChainedAuditRecords().then(setAuditRecords);
+    setLastRefreshedAt(new Date().toISOString());
+  }, []);
+
+  return (
+    <AppStateContext.Provider
+      value={{
+        environment,
+        setEnvironment,
+        lastRefreshedAt,
+        isRefreshing,
+        refreshDashboard,
+        agents,
+        addAgent,
+        updateAgent,
+        toggleAgentStatus,
+        policies,
+        policyHistory,
+        addPolicy,
+        updatePolicy,
+        togglePolicyEnabled,
+        threats,
+        updateThreatStatus,
+        events,
+        prependEvent,
+        approvals,
+        resolveApproval,
+        auditRecords,
+        tamperSimulated,
+        simulateAuditTamper,
+        verifyAuditChain,
+        restoreAuditChain,
+        scenarios,
+        historicalRuns,
+        baselines,
+        runVerificationScenario,
+        runAllVerificationScenarios,
+        integrations,
+        updateIntegration,
+        notifications,
+        markAllNotificationsRead,
+        markNotificationRead,
+        resetDemoSession,
+      }}
+    >
+      {children}
+    </AppStateContext.Provider>
+  );
+};
+
+export function useAppState(): AppStateContextValue {
+  const ctx = useContext(AppStateContext);
+  if (!ctx) throw new Error('useAppState must be used within AppStateProvider');
+  return ctx;
+}

@@ -1,0 +1,94 @@
+import React from 'react';
+import type {
+  AgentStatus,
+  DecisionType,
+  SeverityLevel,
+  TestRunStatus,
+  ThreatTriageStatus,
+} from '@/types/domain';
+
+type BadgeVariant = 'success' | 'warning' | 'critical' | 'info' | 'neutral' | 'cyan';
+
+export const StatusBadge: React.FC<{
+  variant: BadgeVariant;
+  children: React.ReactNode;
+  dot?: boolean;
+}> = ({ variant, children, dot = false }) => {
+  return (
+    <span className={`badge badge-${variant}`}>
+      {dot && (
+        <span
+          className="status-dot"
+          style={{ backgroundColor: 'currentColor', width: 6, height: 6 }}
+          aria-hidden="true"
+        />
+      )}
+      {children}
+    </span>
+  );
+};
+
+export function DecisionBadge({ decision }: { decision: DecisionType }) {
+  const variant: BadgeVariant =
+    decision === 'ALLOW' ? 'success' : decision === 'BLOCK' ? 'critical' : 'warning';
+  return (
+    <StatusBadge variant={variant} dot>
+      {decision}
+    </StatusBadge>
+  );
+}
+
+export function SeverityBadge({ severity }: { severity: SeverityLevel }) {
+  const variant: BadgeVariant =
+    severity === 'CRITICAL'
+      ? 'critical'
+      : severity === 'HIGH'
+        ? 'warning'
+        : severity === 'MEDIUM'
+          ? 'info'
+          : 'neutral';
+  return <StatusBadge variant={variant}>{severity}</StatusBadge>;
+}
+
+export function AgentStatusBadge({ status }: { status: AgentStatus }) {
+  if (status === 'ACTIVE') {
+    return (
+      <StatusBadge variant="success" dot>
+        ACTIVE
+      </StatusBadge>
+    );
+  }
+  if (status === 'PENDING_VERIFICATION') {
+    return (
+      <StatusBadge variant="warning" dot>
+        PENDING VERIFICATION
+      </StatusBadge>
+    );
+  }
+  return <StatusBadge variant="neutral">INACTIVE</StatusBadge>;
+}
+
+export function ThreatStatusBadge({ status }: { status: ThreatTriageStatus }) {
+  const map: Record<ThreatTriageStatus, BadgeVariant> = {
+    OPEN: 'critical',
+    INVESTIGATING: 'warning',
+    CONTAINED: 'success',
+    DISMISSED: 'neutral',
+  };
+  return <StatusBadge variant={map[status]}>{status}</StatusBadge>;
+}
+
+export function TestStatusBadge({ status }: { status: TestRunStatus }) {
+  const map: Record<TestRunStatus, BadgeVariant> = {
+    IDLE: 'neutral',
+    RUNNING: 'cyan',
+    PASS: 'success',
+    FAIL: 'critical',
+    UNKNOWN: 'warning',
+  };
+  return (
+    <StatusBadge variant={map[status]} dot={status === 'RUNNING'}>
+      {status}
+    </StatusBadge>
+  );
+}
