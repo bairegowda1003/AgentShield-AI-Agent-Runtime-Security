@@ -5,6 +5,7 @@ import {
   Bot,
   ChevronLeft,
   ChevronRight,
+  Compass,
   FileCheck2,
   FlaskConical,
   Network,
@@ -144,9 +145,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
 
         <div className="sidebar-footer">
+          <NavLink
+            to="/welcome"
+            onClick={onCloseMobile}
+            className="sidebar-footer-btn"
+            title={collapsed ? 'Platform Intro' : undefined}
+          >
+            <Compass size={17} />
+            <span>Platform Intro</span>
+          </NavLink>
           <button
             type="button"
-            className="sidebar-settings-btn"
+            className="sidebar-footer-btn"
             onClick={() => {
               onCloseMobile();
               onOpenSettings();

@@ -12,12 +12,17 @@ import {
 import { FlaskConical, Play, PlayCircle } from 'lucide-react';
 import { useAppState } from '@/contexts/AppStateContext';
 import { useToast } from '@/contexts/ToastContext';
-import type { VerificationScenario } from '@/types/domain';
+import type {
+  BaselineComparisonRow,
+  HistoricalTestRun,
+  VerificationScenario,
+} from '@/types/domain';
 import { formatShortTime, formatUtcTimestamp } from '@/utils/hash';
 import { DemoBanner } from '@/components/feedback/DemoBanner';
 import { StatusBadge, TestStatusBadge } from '@/components/badges/StatusBadge';
 import { SlideDrawer } from '@/components/drawers/SlideDrawer';
 import { EmptyState } from '@/components/feedback/StateViews';
+import { DataTable, type DataColumn } from '@/components/tables/DataTable';
 
 export const VerificationLabPage: React.FC = () => {
   const {
@@ -55,6 +60,86 @@ export const VerificationLabPage: React.FC = () => {
   };
 
   const passCount = scenarios.filter((s) => s.status === 'PASS').length;
+
+  const baselineColumns: DataColumn<BaselineComparisonRow>[] = [
+    {
+      key: 'system',
+      header: 'System Configuration',
+      render: (row) => (
+        <div>
+          <div style={{ fontWeight: 600 }}>{row.systemName}</div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{row.subtitle}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'asr',
+      header: 'Attack Success',
+      render: (row) => <span className="mono">{row.attackSuccessRatePct}% (demo)</span>,
+    },
+    {
+      key: 'dr',
+      header: 'Detection Rate',
+      render: (row) => <span className="mono">{row.detectionRatePct}% (demo)</span>,
+    },
+    {
+      key: 'fpr',
+      header: 'False Positive',
+      render: (row) => <span className="mono">{row.falsePositiveRatePct}% (demo)</span>,
+    },
+    {
+      key: 'uar',
+      header: 'Unauthorized Action',
+      render: (row) => <span className="mono">{row.unauthorizedActionRatePct}% (demo)</span>,
+    },
+    {
+      key: 'lat',
+      header: 'Policy Latency',
+      render: (row) => <span className="mono">{row.policyLatencyMs} ms (demo)</span>,
+    },
+  ];
+
+  const runColumns: DataColumn<HistoricalTestRun>[] = [
+    {
+      key: 'id',
+      header: 'Run ID',
+      render: (run) => <span className="mono">{run.id}</span>,
+    },
+    {
+      key: 'scenario',
+      header: 'Scenario',
+      render: (run) => (
+        <span>
+          <span className="mono" style={{ color: 'var(--accent-primary)' }}>{run.scenarioCode}</span> ·{' '}
+          {run.scenarioTitle}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Result',
+      render: (run) => <TestStatusBadge status={run.status} />,
+    },
+    {
+      key: 'duration',
+      header: 'Duration',
+      render: (run) => <span className="mono">{run.durationMs} ms</span>,
+    },
+    {
+      key: 'mode',
+      header: 'Mode',
+      render: (run) => <StatusBadge variant="neutral">{run.mode}</StatusBadge>,
+    },
+    {
+      key: 'executedAt',
+      header: 'Executed At',
+      render: (run) => (
+        <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+          {formatUtcTimestamp(run.executedAt)}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <div>
@@ -111,13 +196,12 @@ export const VerificationLabPage: React.FC = () => {
         </div>
       ) : (
         <>
-          {/* Suite Overview */}
           <div
             className="card"
             style={{ marginBottom: 16, padding: '14px 18px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <FlaskConical size={20} style={{ color: 'var(--accent-primary)' }} />
+              <FlaskConical size={20} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
               <div>
                 <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>
                   Test Suite Overview: {passCount} / {scenarios.length} Scenarios Passed (Simulated)
@@ -135,12 +219,11 @@ export const VerificationLabPage: React.FC = () => {
             </div>
           </div>
 
-          {/* 8 Scenarios Grid */}
           <div className="verification-grid">
             {scenarios.map((sc) => (
               <div key={sc.id} className="scenario-card">
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span className="mono" style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>
                       {sc.code}
                     </span>
@@ -168,7 +251,7 @@ export const VerificationLabPage: React.FC = () => {
                   {sc.evidenceSummary}
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 'auto' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 'auto' }}>
                   <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                     {sc.durationMs !== null ? `${sc.durationMs} ms` : 'Not yet run'}
                     {sc.lastRunAt ? ` · ${formatShortTime(sc.lastRunAt)}` : ''}
@@ -195,7 +278,6 @@ export const VerificationLabPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Comparative Evaluation Section */}
           <div className="card" style={{ marginBottom: 16 }}>
             <div className="card-header">
               <div className="card-title-wrap">
@@ -213,10 +295,10 @@ export const VerificationLabPage: React.FC = () => {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={baselines}
-                    margin={{ top: 10, right: 16, left: -8, bottom: 0 }}
+                    margin={{ top: 10, right: 12, left: -12, bottom: 0 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" />
-                    <XAxis dataKey="systemName" stroke="var(--text-muted)" fontSize={12} />
+                    <XAxis dataKey="systemName" stroke="var(--text-muted)" fontSize={11} />
                     <YAxis stroke="var(--text-muted)" fontSize={12} unit="%" />
                     <Tooltip
                       contentStyle={{
@@ -227,49 +309,23 @@ export const VerificationLabPage: React.FC = () => {
                       }}
                     />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="attackSuccessRatePct" name="Attack Success Rate (%)" fill="#ef4444" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="detectionRatePct" name="Detection Rate (%)" fill="#35d6d0" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="falsePositiveRatePct" name="False Positive Rate (%)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="unauthorizedActionRatePct" name="Unauthorized Action Rate (%)" fill="#75a9ff" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="attackSuccessRatePct" name="Attack Success (%)" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="detectionRatePct" name="Detection (%)" fill="#35d6d0" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="falsePositiveRatePct" name="False Positive (%)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="unauthorizedActionRatePct" name="Unauthorized (%)" fill="#75a9ff" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
 
-              <div className="table-container">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>System Configuration</th>
-                      <th>Attack Success Rate</th>
-                      <th>Detection Rate</th>
-                      <th>False Positive Rate</th>
-                      <th>Unauthorized Action Rate</th>
-                      <th>Policy Latency</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {baselines.map((row) => (
-                      <tr key={row.systemId}>
-                        <td>
-                          <div style={{ fontWeight: 600 }}>{row.systemName}</div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                            {row.subtitle}
-                          </div>
-                        </td>
-                        <td className="mono">{row.attackSuccessRatePct}% (demo)</td>
-                        <td className="mono">{row.detectionRatePct}% (demo)</td>
-                        <td className="mono">{row.falsePositiveRatePct}% (demo)</td>
-                        <td className="mono">{row.unauthorizedActionRatePct}% (demo)</td>
-                        <td className="mono">{row.policyLatencyMs} ms (demo)</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                columns={baselineColumns}
+                rows={baselines}
+                rowKey={(r) => r.systemId}
+                pageSize={5}
+              />
             </div>
           </div>
 
-          {/* Historical Test Runs */}
           <div className="card">
             <div className="card-header">
               <div className="card-title-wrap">
@@ -277,42 +333,16 @@ export const VerificationLabPage: React.FC = () => {
                 <div className="card-subtitle">Recent simulated runs in this workspace session</div>
               </div>
             </div>
-            <div className="table-container">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Run ID</th>
-                    <th>Scenario</th>
-                    <th>Result</th>
-                    <th>Duration</th>
-                    <th>Mode</th>
-                    <th>Executed At</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {historicalRuns.map((run) => (
-                    <tr key={run.id}>
-                      <td className="mono">{run.id}</td>
-                      <td>
-                        <span className="mono" style={{ color: 'var(--accent-primary)' }}>{run.scenarioCode}</span>{' '}
-                        · {run.scenarioTitle}
-                      </td>
-                      <td><TestStatusBadge status={run.status} /></td>
-                      <td className="mono">{run.durationMs} ms</td>
-                      <td><StatusBadge variant="neutral">{run.mode}</StatusBadge></td>
-                      <td className="mono" style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-                        {formatUtcTimestamp(run.executedAt)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              columns={runColumns}
+              rows={historicalRuns}
+              rowKey={(r) => r.id}
+              pageSize={6}
+            />
           </div>
         </>
       )}
 
-      {/* Scenario Evidence Drawer */}
       <SlideDrawer
         open={selectedScenario !== null}
         onClose={() => setSelectedScenario(null)}

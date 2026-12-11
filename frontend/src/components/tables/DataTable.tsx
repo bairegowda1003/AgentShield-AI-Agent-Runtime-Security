@@ -7,6 +7,7 @@ export interface DataColumn<T> {
   header: string;
   render: (row: T) => React.ReactNode;
   width?: string;
+  hideOnMobile?: boolean;
 }
 
 interface DataTableProps<T> {
@@ -20,6 +21,7 @@ interface DataTableProps<T> {
   emptyTitle?: string;
   emptyDescription?: string;
   onRowClick?: (row: T) => void;
+  renderMobileCard?: (row: T) => React.ReactNode;
 }
 
 export function DataTable<T>({
@@ -33,6 +35,7 @@ export function DataTable<T>({
   emptyTitle = 'No matching records',
   emptyDescription = 'Adjust your search query or filters to inspect additional records.',
   onRowClick,
+  renderMobileCard,
 }: DataTableProps<T>) {
   const [page, setPage] = useState(1);
 
@@ -50,7 +53,8 @@ export function DataTable<T>({
 
   return (
     <div>
-      <div className="table-container">
+      {/* Desktop / Tablet Table */}
+      <div className="table-container desktop-table-wrap">
         <table className="data-table">
           <thead>
             <tr>
@@ -76,6 +80,52 @@ export function DataTable<T>({
           </tbody>
         </table>
       </div>
+
+      {/* Mobile Stacked Cards (<= 767px) */}
+      <div className="mobile-card-list">
+        {pageRows.map((row) => (
+          <div
+            key={rowKey(row)}
+            className="mobile-row-card"
+            onClick={onRowClick ? () => onRowClick(row) : undefined}
+            style={onRowClick ? { cursor: 'pointer' } : undefined}
+          >
+            {renderMobileCard ? (
+              renderMobileCard(row)
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                {columns
+                  .filter((col) => !col.hideOnMobile)
+                  .map((col) => (
+                    <div
+                      key={col.key}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: '0.72rem',
+                          color: 'var(--text-muted)',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.04em',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {col.header}
+                      </span>
+                      <div style={{ textAlign: 'right', minWidth: 0 }}>{col.render(row)}</div>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
       {rows.length > pageSize && (
         <div className="table-pagination">
           <span>

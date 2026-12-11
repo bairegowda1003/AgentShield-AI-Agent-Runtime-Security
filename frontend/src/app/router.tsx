@@ -2,6 +2,8 @@ import React, { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { CommandCenterPage } from '@/workspaces/command-center/CommandCenterPage';
+import { WelcomePage } from '@/workspaces/welcome/WelcomePage';
+import { HowItWorksPage } from '@/workspaces/welcome/HowItWorksPage';
 import { TableSkeleton } from '@/components/feedback/StateViews';
 
 const AgentIdentityPage = lazy(() =>
@@ -53,8 +55,11 @@ function WorkspaceFallback() {
 export const AppRouter: React.FC = () => {
   return (
     <Routes>
+      <Route path="/" element={<WelcomePage />} />
+      <Route path="/welcome" element={<WelcomePage />} />
+      <Route path="/how-it-works" element={<HowItWorksPage />} />
+
       <Route element={<AppShell />}>
-        <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<CommandCenterPage />} />
         <Route
           path="/agents"
@@ -112,8 +117,8 @@ export const AppRouter: React.FC = () => {
             </Suspense>
           }
         />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 };

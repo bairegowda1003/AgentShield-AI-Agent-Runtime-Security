@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
   CheckCircle2,
+  Link2,
+  List,
   RotateCcw,
   Scale,
   ScrollText,
@@ -36,6 +39,7 @@ export const GovernancePage: React.FC = () => {
   const { pushToast } = useToast();
 
   const [section, setSection] = useState<'approvals' | 'audit'>('approvals');
+  const [auditView, setAuditView] = useState<'chain' | 'table'>('chain');
   const [confirmState, setConfirmState] = useState<{
     request: ApprovalRequest;
     decision: 'APPROVED' | 'REJECTED';
@@ -176,7 +180,7 @@ export const GovernancePage: React.FC = () => {
               onClick={() => setSection('approvals')}
             >
               <Scale size={13} style={{ marginRight: 5, verticalAlign: 'text-bottom' }} />
-              Approval Management ({pendingApprovals.length} pending)
+              Approvals ({pendingApprovals.length} pending)
             </button>
             <button
               type="button"
@@ -202,7 +206,7 @@ export const GovernancePage: React.FC = () => {
               <div className="card-title-wrap">
                 <div className="card-title">Pending High-Risk Approvals ({pendingApprovals.length})</div>
                 <div className="card-subtitle">
-                  Each approval or rejection requires explicit confirmation and records a rationale into the Audit Explorer
+                  Each approval or rejection requires confirmation with rationale and appends a linked Audit record
                 </div>
               </div>
             </div>
@@ -222,6 +226,11 @@ export const GovernancePage: React.FC = () => {
                         borderRadius: 'var(--radius-md)',
                         background: 'var(--bg-surface-secondary)',
                         border: '1px solid var(--border-default)',
+                        borderLeft: `3px solid ${
+                          req.riskLevel === 'HIGH' || req.riskLevel === 'CRITICAL'
+                            ? 'var(--status-warning)'
+                            : 'var(--accent-secondary)'
+                        }`,
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 10,
@@ -233,9 +242,9 @@ export const GovernancePage: React.FC = () => {
                             {req.id}
                           </span>
                           <SeverityBadge severity={req.riskLevel} />
-                          <strong style={{ fontSize: '0.96rem' }}>{req.requestedAction}</strong>
+                          <strong style={{ fontSize: '0.95rem' }}>{req.requestedAction}</strong>
                         </div>
-                        <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                        <span className="mono" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
                           {formatUtcTimestamp(req.timestamp)}
                         </span>
                       </div>
@@ -254,8 +263,8 @@ export const GovernancePage: React.FC = () => {
                       </div>
 
                       <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                        <strong>Approval Rationale:</strong> {req.reasonForApproval}{' '}
-                        <span className="mono" style={{ color: 'var(--accent-secondary)', fontSize: '0.76rem' }}>
+                        <strong>Reason for Approval:</strong> {req.reasonForApproval}{' '}
+                        <span className="mono" style={{ color: 'var(--accent-secondary)', fontSize: '0.75rem' }}>
                           ({req.policyTriggered})
                         </span>
                       </div>
@@ -264,7 +273,7 @@ export const GovernancePage: React.FC = () => {
                         {req.payloadPreview}
                       </pre>
 
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 10 }}>
                         <button
                           type="button"
                           className="btn btn-danger btn-sm"
@@ -287,7 +296,6 @@ export const GovernancePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Approval History */}
           <div className="card">
             <div className="card-header">
               <div className="card-title-wrap">
@@ -312,7 +320,7 @@ export const GovernancePage: React.FC = () => {
                   }}
                 >
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span className="mono" style={{ fontSize: '0.78rem', color: 'var(--accent-primary)' }}>
                         {item.id}
                       </span>
@@ -336,18 +344,37 @@ export const GovernancePage: React.FC = () => {
       ) : (
         /* Audit Explorer */
         <div className="card">
-          <div className="card-header" style={{ flexWrap: 'wrap' }}>
+          <div className="card-header">
             <div className="card-title-wrap">
               <div className="card-title">
                 <ScrollText size={17} style={{ color: 'var(--accent-primary)' }} />
                 Tamper-Evident Audit Explorer
               </div>
               <div className="card-subtitle">
-                Each record chains the previous entry&apos;s SHA-256 hash into its payload digest
+                Each record chains the previous entry&apos;s SHA-256 digest into its payload hash
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <div className="tabs-bar">
+                <button
+                  type="button"
+                  className={`tab-btn ${auditView === 'chain' ? 'active' : ''}`}
+                  onClick={() => setAuditView('chain')}
+                >
+                  <Link2 size={13} style={{ marginRight: 4, verticalAlign: 'text-bottom' }} />
+                  Chain View
+                </button>
+                <button
+                  type="button"
+                  className={`tab-btn ${auditView === 'table' ? 'active' : ''}`}
+                  onClick={() => setAuditView('table')}
+                >
+                  <List size={13} style={{ marginRight: 4, verticalAlign: 'text-bottom' }} />
+                  Table
+                </button>
+              </div>
+
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -355,6 +382,7 @@ export const GovernancePage: React.FC = () => {
               >
                 <ShieldCheck size={14} /> Verify Hash Chain
               </button>
+
               {!tamperSimulated ? (
                 <button
                   type="button"
@@ -415,9 +443,57 @@ export const GovernancePage: React.FC = () => {
             </div>
           )}
 
-          <div className="card-body" style={{ padding: 0, marginTop: 10 }}>
-            <DataTable columns={auditColumns} rows={auditRecords} rowKey={(r) => r.id} pageSize={10} />
-          </div>
+          {auditView === 'chain' ? (
+            <div className="card-body">
+              <div className="audit-chain-list">
+                {auditRecords.map((rec) => (
+                  <div
+                    key={rec.id}
+                    className={`audit-chain-node ${rec.verificationStatus === 'TAMPERED' ? 'tampered' : ''}`}
+                  >
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span className="badge badge-neutral">#{rec.sequence}</span>
+                        <span className="mono" style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>
+                          {rec.id}
+                        </span>
+                        <DecisionBadge decision={rec.decision} />
+                        {rec.verificationStatus === 'VALID' ? (
+                          <StatusBadge variant="success">VALID</StatusBadge>
+                        ) : (
+                          <StatusBadge variant="critical">TAMPERED</StatusBadge>
+                        )}
+                      </div>
+                      <span className="mono" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                        {formatUtcTimestamp(rec.timestamp)}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: '0.85rem' }}>
+                      <strong>{rec.agentName}</strong> invoked{' '}
+                      <code style={{ color: 'var(--accent-secondary)' }}>{rec.tool}</code> — {rec.action}
+                    </div>
+
+                    <div className="hash-link-strip">
+                      <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <span style={{ color: 'var(--text-muted)' }}>PREV: </span>
+                        <span title={rec.previousHash}>{truncateHash(rec.previousHash, 14, 8)}</span>
+                      </div>
+                      <ArrowRight size={14} style={{ color: 'var(--accent-primary)' }} />
+                      <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <span style={{ color: 'var(--text-muted)' }}>CURR: </span>
+                        <span title={rec.currentHash}>{truncateHash(rec.currentHash, 14, 8)}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="card-body" style={{ padding: 0, marginTop: 10 }}>
+              <DataTable columns={auditColumns} rows={auditRecords} rowKey={(r) => r.id} pageSize={10} />
+            </div>
+          )}
         </div>
       )}
 

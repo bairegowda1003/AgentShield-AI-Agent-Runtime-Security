@@ -350,7 +350,7 @@ export const AgentArchitecturePage: React.FC = () => {
         </div>
       </div>
 
-      <DemoBanner message="Interactive React Flow security architecture illustrating trust boundaries and simulated ALLOW / BLOCK / REVIEW routing paths." />
+      <DemoBanner message="Interactive React Flow architecture supporting touch drag, pinch/button zoom, and ALLOW / BLOCK / REVIEW edge highlighting." />
 
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
         <div className="tabs-bar" role="group" aria-label="Highlight decision paths">
@@ -381,10 +381,13 @@ export const AgentArchitecturePage: React.FC = () => {
             nodeTypes={nodeTypes}
             onNodeClick={(_e, node) => setSelectedNodeId(node.id)}
             fitView
+            fitViewOptions={{ padding: 0.16 }}
+            minZoom={0.35}
+            maxZoom={1.8}
             attributionPosition="bottom-left"
           >
             <Background color="var(--border-default)" gap={20} />
-            <Controls />
+            <Controls showInteractive={false} />
             <MiniMap
               nodeColor="var(--bg-surface-secondary)"
               maskColor="rgba(16, 24, 36, 0.55)"
@@ -399,7 +402,7 @@ export const AgentArchitecturePage: React.FC = () => {
                 <Network size={16} style={{ color: 'var(--accent-primary)' }} />
                 Node Inspector
               </div>
-              <div className="card-subtitle">Click any graph node to inspect details</div>
+              <div className="card-subtitle">Tap or click any node to inspect controls</div>
             </div>
           </div>
           {selectedNode && (

@@ -4,6 +4,7 @@ import {
   Bot,
   CheckCircle2,
   Database,
+  Lock,
   PlugZap,
   RefreshCw,
   Server,
@@ -82,7 +83,7 @@ export const IntegrationsPage: React.FC = () => {
 
   const handleTestConnection = async (item: IntegrationConfig) => {
     setTestingId(item.id);
-    await new Promise((r) => window.setTimeout(r, 500));
+    await new Promise((r) => window.setTimeout(r, 450));
     const now = new Date().toISOString();
 
     if (item.id === 'int-tools') {
@@ -120,14 +121,14 @@ export const IntegrationsPage: React.FC = () => {
         <div className="workspace-title-group">
           <h1 className="workspace-title">Integrations &amp; Environment</h1>
           <p className="workspace-subtitle">
-            Inspect runtime connectors for Ollama, hosted LLMs, LangGraph, FastAPI, PostgreSQL, OpenTelemetry, and tool sandboxes.
+            Connection management for Ollama, hosted LLMs, LangGraph, FastAPI, PostgreSQL, OpenTelemetry, and sandboxed tools.
           </p>
         </div>
       </div>
 
       <DemoBanner
         tag="HONEST CONNECTIVITY"
-        message="AgentShield never fabricates live service health. External runtimes show Disconnected/Unreachable until the FastAPI backend is started. API keys and DB passwords are always masked."
+        message="AgentShield never fabricates live service health. External runtimes remain Disconnected until the FastAPI backend is started. API keys and DB passwords are always masked."
       />
 
       <div className="integrations-grid">
@@ -170,7 +171,7 @@ export const IntegrationsPage: React.FC = () => {
               </div>
 
               <div className="kv-item">
-                <span className="kv-label">Endpoint</span>
+                <span className="kv-label">Safe Endpoint</span>
                 <span className="kv-value mono" style={{ fontSize: '0.77rem' }}>
                   {item.endpoint}
                 </span>
@@ -178,7 +179,9 @@ export const IntegrationsPage: React.FC = () => {
 
               {item.hasSecretField && (
                 <div className="kv-item">
-                  <span className="kv-label">{item.secretLabel ?? 'Credential'}</span>
+                  <span className="kv-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <Lock size={11} /> {item.secretLabel ?? 'Credential'}
+                  </span>
                   <span className="kv-value mono" style={{ fontSize: '0.78rem' }}>
                     {item.maskedSecretPreview || '•••••••• (Not set)'}
                   </span>
@@ -189,7 +192,7 @@ export const IntegrationsPage: React.FC = () => {
                 {item.healthNote}
               </div>
 
-              <div style={{ marginTop: 'auto', paddingTop: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ marginTop: 'auto', paddingTop: 6, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                   {item.lastCheckedAt ? `Checked ${formatShortTime(item.lastCheckedAt)}` : 'Not checked'}
                 </span>
@@ -217,7 +220,6 @@ export const IntegrationsPage: React.FC = () => {
         ))}
       </div>
 
-      {/* Secure Configuration Modal */}
       {editingItem && (
         <div
           className="modal-backdrop"

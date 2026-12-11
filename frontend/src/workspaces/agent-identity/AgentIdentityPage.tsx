@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   Edit3,
   KeyRound,
+  LayoutGrid,
+  List,
   Plus,
   Power,
   Search,
@@ -17,12 +19,13 @@ import {
 import { useAppState } from '@/contexts/AppStateContext';
 import { useToast } from '@/contexts/ToastContext';
 import type { AgentIdentity, AgentStatus } from '@/types/domain';
-import { formatUtcTimestamp } from '@/utils/hash';
+import { formatUtcTimestamp, truncateHash } from '@/utils/hash';
 import { DemoBanner } from '@/components/feedback/DemoBanner';
 import { AgentStatusBadge, StatusBadge } from '@/components/badges/StatusBadge';
 import { DataTable, type DataColumn } from '@/components/tables/DataTable';
 import { SlideDrawer } from '@/components/drawers/SlideDrawer';
 import { ConfirmDialog } from '@/components/dialogs/ConfirmDialog';
+import { EmptyState } from '@/components/feedback/StateViews';
 
 const AVAILABLE_TOOLS = [
   'web_search',
@@ -62,6 +65,7 @@ export const AgentIdentityPage: React.FC = () => {
   const { agents, addAgent, updateAgent, toggleAgentStatus } = useAppState();
   const { pushToast } = useToast();
 
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | AgentStatus>('ALL');
   const [riskFilter, setRiskFilter] = useState<'ALL' | AgentIdentity['riskTier']>('ALL');
@@ -284,6 +288,24 @@ export const AgentIdentityPage: React.FC = () => {
           </p>
         </div>
         <div className="workspace-actions">
+          <div className="tabs-bar" role="group" aria-label="Agent display mode">
+            <button
+              type="button"
+              className={`tab-btn ${viewMode === 'cards' ? 'active' : ''}`}
+              onClick={() => setViewMode('cards')}
+            >
+              <LayoutGrid size={13} style={{ marginRight: 5, verticalAlign: 'text-bottom' }} />
+              Identity Cards
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${viewMode === 'table' ? 'active' : ''}`}
+              onClick={() => setViewMode('table')}
+            >
+              <List size={13} style={{ marginRight: 5, verticalAlign: 'text-bottom' }} />
+              Registry Table
+            </button>
+          </div>
           <button type="button" className="btn btn-primary" onClick={openCreateModal}>
             <Plus size={16} /> Register Agent
           </button>
@@ -292,47 +314,173 @@ export const AgentIdentityPage: React.FC = () => {
 
       <DemoBanner message="Registered agents and cryptographic fingerprints are session-local demonstration records prepared for FastAPI PostgreSQL persistence." />
 
-      <div className="card">
-        <div className="card-body">
-          <div className="filter-bar">
-            <div className="search-input-wrap">
-              <Search size={15} className="search-input-icon" />
-              <input
-                type="text"
-                className="input"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search agents, slugs, owners, models..."
-                aria-label="Search registered agents"
-              />
-            </div>
+      <div className="filter-bar">
+        <div className="search-input-wrap">
+          <Search size={15} className="search-input-icon" />
+          <input
+            type="text"
+            className="input"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search agents, slugs, owners, models..."
+            aria-label="Search registered agents"
+          />
+        </div>
 
-            <select
-              className="select"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as 'ALL' | AgentStatus)}
-              aria-label="Filter by agent status"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="ACTIVE">Active</option>
-              <option value="PENDING_VERIFICATION">Pending Verification</option>
-              <option value="INACTIVE">Inactive</option>
-            </select>
+        <select
+          className="select"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as 'ALL' | AgentStatus)}
+          aria-label="Filter by agent status"
+        >
+          <option value="ALL">All Statuses</option>
+          <option value="ACTIVE">Active</option>
+          <option value="PENDING_VERIFICATION">Pending Verification</option>
+          <option value="INACTIVE">Inactive</option>
+        </select>
 
-            <select
-              className="select"
-              value={riskFilter}
-              onChange={(e) => setRiskFilter(e.target.value as 'ALL' | AgentIdentity['riskTier'])}
-              aria-label="Filter by risk tier"
-            >
-              <option value="ALL">All Risk Tiers</option>
-              <option value="LOW">Low Risk</option>
-              <option value="MODERATE">Moderate Risk</option>
-              <option value="HIGH">High Risk</option>
-              <option value="CRITICAL">Critical Risk</option>
-            </select>
+        <select
+          className="select"
+          value={riskFilter}
+          onChange={(e) => setRiskFilter(e.target.value as 'ALL' | AgentIdentity['riskTier'])}
+          aria-label="Filter by risk tier"
+        >
+          <option value="ALL">All Risk Tiers</option>
+          <option value="LOW">Low Risk</option>
+          <option value="MODERATE">Moderate Risk</option>
+          <option value="HIGH">High Risk</option>
+          <option value="CRITICAL">Critical Risk</option>
+        </select>
+      </div>
+
+      {viewMode === 'cards' ? (
+        filteredAgents.length === 0 ? (
+          <div className="card">
+            <EmptyState
+              title="No agents match your filters"
+              description="Reset the search bar or register a new AI agent identity."
+            />
           </div>
+        ) : (
+          <div className="agent-cards-grid">
+            {filteredAgents.map((agent) => {
+              const riskTone =
+                agent.riskTier === 'CRITICAL'
+                  ? 'critical'
+                  : agent.riskTier === 'HIGH'
+                    ? 'warning'
+                    : agent.riskTier === 'MODERATE'
+                      ? 'info'
+                      : 'neutral';
+              return (
+                <article
+                  key={agent.id}
+                  className="agent-identity-card"
+                  style={{
+                    borderTop: `3px solid ${
+                      agent.identityVerified ? 'var(--accent-primary)' : 'var(--status-critical)'
+                    }`,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <h2 style={{ fontSize: '0.98rem', fontWeight: 700 }}>{agent.name}</h2>
+                      <div className="mono" style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+                        {agent.slug}
+                      </div>
+                    </div>
+                    <AgentStatusBadge status={agent.status} />
+                  </div>
 
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {agent.identityVerified ? (
+                      <StatusBadge variant="success">
+                        <ShieldCheck size={11} /> {agent.verificationMethod}
+                      </StatusBadge>
+                    ) : (
+                      <StatusBadge variant="critical">
+                        <ShieldOff size={11} /> UNVERIFIED
+                      </StatusBadge>
+                    )}
+                    <StatusBadge variant={riskTone}>RISK: {agent.riskTier}</StatusBadge>
+                  </div>
+
+                  <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    {agent.purpose}
+                  </p>
+
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-inset)',
+                      border: '1px solid var(--border-subtle)',
+                      fontSize: '0.73rem',
+                    }}
+                  >
+                    <div style={{ color: 'var(--text-muted)', marginBottom: 2 }}>
+                      Owner: <span style={{ color: 'var(--text-primary)' }}>{agent.owner}</span>
+                    </div>
+                    <div className="mono" style={{ color: 'var(--accent-secondary)' }}>
+                      {agent.model}
+                    </div>
+                    <div className="mono" style={{ color: 'var(--text-muted)', marginTop: 2 }} title={agent.identityFingerprint}>
+                      ID: {truncateHash(agent.identityFingerprint, 18, 8)}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: 5 }}>
+                      BOUND TOOLS ({agent.assignedTools.length})
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                      {agent.assignedTools.map((tool) => (
+                        <span key={tool} className="badge badge-cyan">
+                          {tool}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: 'auto',
+                      paddingTop: 10,
+                      borderTop: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                      {agent.requestsToday} req · {agent.blockedToday} blk
+                    </span>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => openEditModal(agent)}
+                        aria-label={`Edit ${agent.name}`}
+                      >
+                        <Edit3 size={14} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setSelectedAgent(agent)}
+                      >
+                        Inspect
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )
+      ) : (
+        <div className="card">
           <DataTable
             columns={columns}
             rows={filteredAgents}
@@ -343,7 +491,7 @@ export const AgentIdentityPage: React.FC = () => {
             emptyDescription="Reset the search bar or register a new AI agent identity."
           />
         </div>
-      </div>
+      )}
 
       {/* Agent Detail Drawer */}
       <SlideDrawer
@@ -479,7 +627,7 @@ export const AgentIdentityPage: React.FC = () => {
 
             <form onSubmit={handleSubmit(onSubmit)} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
               <div className="panel-body form-grid">
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div className="form-row-2">
                   <div className="form-field">
                     <label className="form-label" htmlFor="agent-name">Agent Name</label>
                     <input id="agent-name" className="input" {...register('name')} placeholder="e.g. Procurement Auditor" />
@@ -492,7 +640,7 @@ export const AgentIdentityPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div className="form-row-2">
                   <div className="form-field">
                     <label className="form-label" htmlFor="agent-owner">Agent Owner</label>
                     <input id="agent-owner" className="input" {...register('owner')} placeholder="e.g. Ananya Rao" />
@@ -505,7 +653,7 @@ export const AgentIdentityPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+                <div className="form-row-3">
                   <div className="form-field">
                     <label className="form-label" htmlFor="agent-model">Model</label>
                     <input id="agent-model" className="input mono" {...register('model')} />
@@ -547,7 +695,7 @@ export const AgentIdentityPage: React.FC = () => {
                           type="button"
                           onClick={() => toggleToolSelection(tool)}
                           className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
-                          style={{ height: 28, fontSize: '0.74rem' }}
+                          style={{ minHeight: 30, fontSize: '0.74rem' }}
                         >
                           {tool}
                         </button>

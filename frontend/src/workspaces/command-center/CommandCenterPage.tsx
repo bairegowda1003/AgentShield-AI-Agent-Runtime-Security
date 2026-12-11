@@ -211,6 +211,11 @@ export const CommandCenterPage: React.FC = () => {
     },
   ];
 
+  // Radial gauge circumference calculations
+  const radius = 26;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference - (metrics.postureScore / 100) * circumference;
+
   return (
     <div>
       <div className="workspace-header">
@@ -222,14 +227,14 @@ export const CommandCenterPage: React.FC = () => {
                 className="status-dot status-dot-live"
                 style={{ backgroundColor: 'var(--status-warning)' }}
               />
-              Environment: {environment}
+              {environment}
             </span>
             <span className="status-pill">
               <ShieldCheck size={13} style={{ color: 'var(--accent-primary)' }} />
-              System Status: Frontend UI Foundation (Simulated Telemetry)
+              Frontend UI Foundation
             </span>
             <span className="mono" style={{ fontSize: '0.76rem' }}>
-              Last updated: {formatShortTime(lastRefreshedAt)}
+              Updated {formatShortTime(lastRefreshedAt)}
             </span>
           </div>
         </div>
@@ -259,7 +264,7 @@ export const CommandCenterPage: React.FC = () => {
         </div>
       </div>
 
-      <DemoBanner message="All telemetry, threat timelines, and posture metrics below are frontend demonstration fixtures prepared for future FastAPI + PostgreSQL integration." />
+      <DemoBanner message="Telemetry, posture metrics, and threat timelines below are simulated demonstration fixtures prepared for future FastAPI + PostgreSQL integration." />
 
       {assessmentRunning && assessmentStep !== null && (
         <div className="assessment-progress" role="status" aria-live="polite">
@@ -280,65 +285,117 @@ export const CommandCenterPage: React.FC = () => {
         </div>
       )}
 
-      {/* 6 Metric Cards */}
-      <div className="metrics-grid">
-        <MetricCard
-          label="Total Registered Agents"
-          value={metrics.totalAgents}
-          subtitle="Identities in registry"
-          icon={Bot}
-          tone="cyan"
-          onClick={() => navigate('/agents')}
-        />
-        <MetricCard
-          label="Active Agents"
-          value={metrics.activeAgents}
-          subtitle="Verified & operational"
-          icon={CheckCircle2}
-          tone="success"
-          onClick={() => navigate('/agents')}
-        />
-        <MetricCard
-          label="Blocked Tool Requests"
-          value={metrics.blockedRequests}
-          subtitle="Policy & gateway blocks (24h)"
-          icon={ShieldBan}
-          tone="critical"
-          onClick={() => navigate('/policies')}
-        />
-        <MetricCard
-          label="Active Threats"
-          value={metrics.activeThreats}
-          subtitle="Open or investigating"
-          icon={ShieldAlert}
-          tone="warning"
-          onClick={() => navigate('/threats')}
-        />
-        <MetricCard
-          label="Pending Approvals"
-          value={metrics.pendingApprovals}
-          subtitle="Awaiting human decision"
-          icon={Clock}
-          tone="warning"
-          onClick={() => navigate('/governance')}
-        />
-        <MetricCard
-          label="Security Posture Score"
-          value={metrics.postureScore}
-          suffix="/100"
-          subtitle="Demonstration posture index"
-          icon={ShieldCheck}
-          tone="cyan"
-          onClick={() => navigate('/verification')}
-        />
-      </div>
-
-      {/* A. Security Topology */}
+      {/* Hero Visual Feature: Runtime Security Topology */}
       <div style={{ marginBottom: 16 }}>
         <SecurityTopology activeAssessmentStage={assessmentStep} />
       </div>
 
-      {/* B. Activity Chart + C. Threat Activity Timeline */}
+      {/* Distinctive Posture Gauge + 5-Metric Telemetry Ribbon */}
+      <div className="command-hero-strip">
+        <div
+          className="posture-gauge-card"
+          role="button"
+          tabIndex={0}
+          onClick={() => navigate('/verification')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              navigate('/verification');
+            }
+          }}
+          style={{ cursor: 'pointer' }}
+        >
+          <svg width="68" height="68" viewBox="0 0 68 68" aria-hidden="true" style={{ flexShrink: 0 }}>
+            <circle
+              cx="34"
+              cy="34"
+              r={radius}
+              fill="none"
+              stroke="var(--border-default)"
+              strokeWidth="6"
+            />
+            <circle
+              cx="34"
+              cy="34"
+              r={radius}
+              fill="none"
+              stroke="var(--accent-primary)"
+              strokeWidth="6"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={strokeDashoffset}
+              transform="rotate(-90 34 34)"
+            />
+            <text
+              x="34"
+              y="38"
+              textAnchor="middle"
+              fill="var(--text-primary)"
+              fontSize="15"
+              fontWeight="700"
+              fontFamily="JetBrains Mono, monospace"
+            >
+              {metrics.postureScore}
+            </text>
+          </svg>
+          <div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--accent-primary)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Security Posture
+            </div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 700, marginTop: 2 }}>
+              {metrics.postureScore} / 100 Index
+            </div>
+            <div style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+              Demonstration score across identity &amp; policy controls
+            </div>
+          </div>
+        </div>
+
+        <div className="telemetry-ribbon-grid">
+          <MetricCard
+            label="Registered Agents"
+            value={metrics.totalAgents}
+            subtitle="Total identities"
+            icon={Bot}
+            tone="cyan"
+            onClick={() => navigate('/agents')}
+          />
+          <MetricCard
+            label="Active Agents"
+            value={metrics.activeAgents}
+            subtitle="Verified & ready"
+            icon={CheckCircle2}
+            tone="success"
+            onClick={() => navigate('/agents')}
+          />
+          <MetricCard
+            label="Blocked Requests"
+            value={metrics.blockedRequests}
+            subtitle="Policy blocks (24h)"
+            icon={ShieldBan}
+            tone="critical"
+            onClick={() => navigate('/policies')}
+          />
+          <MetricCard
+            label="Active Threats"
+            value={metrics.activeThreats}
+            subtitle="Open / investigating"
+            icon={ShieldAlert}
+            tone="warning"
+            onClick={() => navigate('/threats')}
+          />
+          <MetricCard
+            label="Pending Approvals"
+            value={metrics.pendingApprovals}
+            subtitle="Human review queue"
+            icon={Clock}
+            tone="warning"
+            onClick={() => navigate('/governance')}
+          />
+        </div>
+      </div>
+
+      {/* Security Activity Chart + Threat Activity Timeline */}
       <div className="command-grid-2">
         <div className="card">
           <div className="card-header">
@@ -348,7 +405,7 @@ export const CommandCenterPage: React.FC = () => {
                 Security Activity Overview
               </div>
               <div className="card-subtitle">
-                Allowed, blocked, approval-required requests, and incidents (demonstration data)
+                Allowed, blocked, review-gated calls, and incidents (demo data)
               </div>
             </div>
             <div className="tabs-bar" role="group" aria-label="Chart timeframe">
@@ -364,7 +421,7 @@ export const CommandCenterPage: React.FC = () => {
               ))}
             </div>
           </div>
-          <div className="card-body" style={{ height: 295 }}>
+          <div className="card-body" style={{ height: 285 }}>
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={activityData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
                 <defs>
@@ -427,7 +484,6 @@ export const CommandCenterPage: React.FC = () => {
           </div>
         </div>
 
-        {/* C. Threat Activity Timeline */}
         <div className="card">
           <div className="card-header">
             <div className="card-title-wrap">
@@ -470,7 +526,7 @@ export const CommandCenterPage: React.FC = () => {
                           gap: 8,
                         }}
                       >
-                        <span style={{ fontSize: '0.75rem', fontWeight: 600, color: dotColor }}>
+                        <span style={{ fontSize: '0.74rem', fontWeight: 600, color: dotColor }}>
                           {THREAT_CATEGORY_LABELS[thr.category]}
                         </span>
                         <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
@@ -480,7 +536,7 @@ export const CommandCenterPage: React.FC = () => {
                       <div style={{ fontSize: '0.84rem', fontWeight: 600, marginTop: 2 }}>
                         {thr.title}
                       </div>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
                         {thr.agentName} · <span className="mono">{thr.affectedResource}</span>
                       </div>
                     </div>
@@ -492,7 +548,7 @@ export const CommandCenterPage: React.FC = () => {
         </div>
       </div>
 
-      {/* D. Recent Security Events Table */}
+      {/* Recent Security Events (Desktop Table + Mobile Cards) */}
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-header">
           <div className="card-title-wrap">
@@ -510,10 +566,42 @@ export const CommandCenterPage: React.FC = () => {
           pageSize={6}
           loading={isRefreshing}
           onRowClick={(row) => setSelectedEvent(row)}
+          renderMobileCard={(row) => (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span className="mono" style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>
+                  {row.id}
+                </span>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <DecisionBadge decision={row.decision} />
+                  <SeverityBadge severity={row.severity} />
+                </div>
+              </div>
+              <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>{row.agentName}</div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                {row.eventType} · <span className="mono">{row.resource}</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
+                <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  {formatShortTime(row.timestamp)}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedEvent(row);
+                  }}
+                >
+                  Inspect
+                </button>
+              </div>
+            </div>
+          )}
         />
       </div>
 
-      {/* E. Agent Health Panel + F. Security Recommendations */}
+      {/* Agent Health & Security Recommendations */}
       <div className="command-grid-2" style={{ gridTemplateColumns: '1fr 1fr', marginBottom: 0 }}>
         <div className="card">
           <div className="card-header">
@@ -538,6 +626,7 @@ export const CommandCenterPage: React.FC = () => {
                 key={agent.id}
                 style={{
                   display: 'flex',
+                  flexWrap: 'wrap',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 10,
@@ -549,7 +638,7 @@ export const CommandCenterPage: React.FC = () => {
               >
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>{agent.name}</div>
-                  <div className="mono" style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+                  <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
                     {agent.model} · {agent.requestsToday} req / {agent.blockedToday} blocked
                   </div>
                 </div>

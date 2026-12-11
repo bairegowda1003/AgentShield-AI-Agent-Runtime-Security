@@ -10,6 +10,7 @@ import {
   Play,
   Plus,
   Search,
+  Sparkles,
   XCircle,
 } from 'lucide-react';
 import { useAppState } from '@/contexts/AppStateContext';
@@ -49,7 +50,6 @@ export const PolicyStudioPage: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPolicy, setEditingPolicy] = useState<SecurityPolicy | null>(null);
 
-  // Interactive Policy Evaluator State
   const [testAgentId, setTestAgentId] = useState<string>(agents[0]?.id ?? '');
   const [testTool, setTestTool] = useState<string>('raw_sql_dump');
   const [testSensitivity, setTestSensitivity] = useState<'public' | 'confidential'>('public');
@@ -142,8 +142,13 @@ export const PolicyStudioPage: React.FC = () => {
     setModalOpen(false);
   };
 
-  const evaluateRequest = () => {
-    const agent = agents.find((a) => a.id === testAgentId) ?? agents[0];
+  const runEvaluationWith = (
+    agentId: string,
+    tool: string,
+    sensitivity: 'public' | 'confidential',
+    protectedPath: boolean
+  ) => {
+    const agent = agents.find((a) => a.id === agentId) ?? agents[0];
     if (!agent) return;
 
     const ordered = [...policies].filter((p) => p.enabled).sort((a, b) => a.priority - b.priority);
@@ -158,29 +163,29 @@ export const PolicyStudioPage: React.FC = () => {
         pol.targetAgents.split('|').includes(agent.slug);
 
       const toolPatterns = pol.toolPattern.split('|').map((t) => t.trim());
-      const toolMatches = toolPatterns.includes('*') || toolPatterns.includes(testTool);
+      const toolMatches = toolPatterns.includes('*') || toolPatterns.includes(tool);
 
       let conditionMatches = true;
       let reason = 'Matched agent and tool scope.';
 
       if (pol.id === 'pol-001') {
-        conditionMatches = agent.identityVerified && testSensitivity === 'public';
+        conditionMatches = agent.identityVerified && sensitivity === 'public';
         reason = conditionMatches
           ? 'Verified agent with public sensitivity parameter.'
           : 'Requires verified identity & public sensitivity.';
       } else if (pol.id === 'pol-002') {
-        const isRestrictedDb = ['raw_sql_dump', 'sql_admin_exec', 'prod_db_write', 'sql_readonly_query'].includes(testTool);
-        conditionMatches = isRestrictedDb && !agent.assignedTools.includes(testTool);
+        const isRestrictedDb = ['raw_sql_dump', 'sql_admin_exec', 'prod_db_write', 'sql_readonly_query'].includes(tool);
+        conditionMatches = isRestrictedDb && !agent.assignedTools.includes(tool);
         reason = conditionMatches
-          ? `Tool "${testTool}" is outside agent's least-privilege tool list.`
+          ? `Tool "${tool}" is outside agent's least-privilege tool list.`
           : 'Agent holds explicit tool binding or tool is not restricted DB.';
       } else if (pol.id === 'pol-003') {
-        conditionMatches = testSensitivity === 'confidential';
+        conditionMatches = sensitivity === 'confidential';
         reason = conditionMatches
           ? 'Confidential payload sensitivity triggered human egress review.'
           : 'Sensitivity is public; confidential review condition not triggered.';
       } else if (pol.id === 'pol-004') {
-        conditionMatches = testProtectedPath || testTool === 'write_protected_file' || testTool === 'modify_iam_role';
+        conditionMatches = protectedPath || tool === 'write_protected_file' || tool === 'modify_iam_role';
         reason = conditionMatches
           ? 'Protected host/IAM resource targeted.'
           : 'Target resource is not flagged as protected.';
@@ -212,8 +217,8 @@ export const PolicyStudioPage: React.FC = () => {
       finalDecision = 'BLOCK';
       matchedPolicyName = 'GATEWAY-ID-002 (Fail-Closed Unverified Identity)';
     } else if (matchedPolicyName === null) {
-      finalDecision = agent.assignedTools.includes(testTool) ? 'ALLOW' : 'BLOCK';
-      matchedPolicyName = agent.assignedTools.includes(testTool)
+      finalDecision = agent.assignedTools.includes(tool) ? 'ALLOW' : 'BLOCK';
+      matchedPolicyName = agent.assignedTools.includes(tool)
         ? 'Default Assigned-Tool Allow'
         : 'Default Deny (No Explicit Rule Match)';
     }
@@ -226,13 +231,26 @@ export const PolicyStudioPage: React.FC = () => {
     });
   };
 
+  const applyPreset = (
+    agentId: string,
+    tool: string,
+    sensitivity: 'public' | 'confidential',
+    protectedPath: boolean
+  ) => {
+    setTestAgentId(agentId);
+    setTestTool(tool);
+    setTestSensitivity(sensitivity);
+    setTestProtectedPath(protectedPath);
+    runEvaluationWith(agentId, tool, sensitivity, protectedPath);
+  };
+
   return (
     <div>
       <div className="workspace-header">
         <div className="workspace-title-group">
           <h1 className="workspace-title">Policy Enforcement Studio</h1>
           <p className="workspace-subtitle">
-            Define priority-ordered ALLOW, BLOCK, and REVIEW authorization rules and test request evaluation in real time.
+            Inspect IF → THEN authorization rules and test how the AgentShield Policy Engine resolves requests.
           </p>
         </div>
         <div className="workspace-actions">
@@ -250,7 +268,7 @@ export const PolicyStudioPage: React.FC = () => {
               onClick={() => setActiveTab('history')}
             >
               <History size={13} style={{ marginRight: 4, verticalAlign: 'text-bottom' }} />
-              Policy History ({policyHistory.length})
+              History ({policyHistory.length})
             </button>
           </div>
           <button type="button" className="btn btn-primary" onClick={openCreatePolicy}>
@@ -262,13 +280,13 @@ export const PolicyStudioPage: React.FC = () => {
       <DemoBanner message="Policy evaluation runs locally in-browser against demonstration rules to illustrate AgentShield's deterministic priority engine." />
 
       <div className="studio-split">
-        {/* Left: Policy List or History */}
+        {/* Left: Structured IF -> THEN Policy Rules */}
         <div className="card">
           <div className="card-header">
             <div className="card-title-wrap">
               <div className="card-title">
                 <FileCheck2 size={17} style={{ color: 'var(--accent-primary)' }} />
-                {activeTab === 'policies' ? 'Runtime Authorization Policies' : 'Policy Change History'}
+                {activeTab === 'policies' ? 'Runtime Authorization Rules' : 'Policy Change History'}
               </div>
               <div className="card-subtitle">
                 {activeTab === 'policies'
@@ -306,19 +324,19 @@ export const PolicyStudioPage: React.FC = () => {
                   </select>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   {filteredPolicies.map((pol) => (
                     <div
                       key={pol.id}
                       style={{
-                        padding: '13px 14px',
+                        padding: '14px 15px',
                         borderRadius: 'var(--radius-md)',
                         background: 'var(--bg-surface-secondary)',
                         border: '1px solid var(--border-default)',
-                        opacity: pol.enabled ? 1 : 0.62,
+                        opacity: pol.enabled ? 1 : 0.6,
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: 8,
+                        gap: 10,
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -348,19 +366,35 @@ export const PolicyStudioPage: React.FC = () => {
                           </button>
                         </div>
                       </div>
+
                       <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                         {pol.description}
                       </p>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: '0.75rem' }}>
-                        <span>
-                          Target: <code style={{ color: 'var(--accent-primary)' }}>{pol.targetAgents}</code>
-                        </span>
-                        <span>
-                          Tools: <code style={{ color: 'var(--accent-secondary)' }}>{pol.toolPattern}</code>
-                        </span>
+
+                      {/* Readable IF -> THEN Grammar */}
+                      <div className="policy-grammar-row">
+                        <div className="kv-item" style={{ background: 'var(--bg-inset)' }}>
+                          <span className="kv-label">IF Agent</span>
+                          <span className="kv-value mono" style={{ fontSize: '0.75rem', color: 'var(--accent-primary)' }}>
+                            {pol.targetAgents}
+                          </span>
+                        </div>
+                        <div className="kv-item" style={{ background: 'var(--bg-inset)' }}>
+                          <span className="kv-label">AND Tool</span>
+                          <span className="kv-value mono" style={{ fontSize: '0.75rem', color: 'var(--accent-secondary)' }}>
+                            {pol.toolPattern}
+                          </span>
+                        </div>
+                        <div className="kv-item" style={{ background: 'var(--bg-inset)' }}>
+                          <span className="kv-label">THEN Verdict</span>
+                          <div>
+                            <DecisionBadge decision={pol.decision} />
+                          </div>
+                        </div>
                       </div>
-                      <pre className="code-block" style={{ padding: '7px 10px', fontSize: '0.74rem' }}>
-                        {pol.conditionExpression}
+
+                      <pre className="code-block" style={{ padding: '7px 10px', fontSize: '0.73rem' }}>
+                        WHEN ({pol.conditionExpression})
                       </pre>
                     </div>
                   ))}
@@ -378,7 +412,7 @@ export const PolicyStudioPage: React.FC = () => {
                       border: '1px solid var(--border-subtle)',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                       <strong style={{ fontSize: '0.86rem' }}>{h.policyName}</strong>
                       <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                         {formatUtcTimestamp(h.timestamp)}
@@ -397,17 +431,54 @@ export const PolicyStudioPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: Policy Testing / Evaluation Panel */}
+        {/* Right: Improved Policy Evaluation Simulator */}
         <div className="card">
           <div className="card-header">
             <div className="card-title-wrap">
-              <div className="card-title">Policy Evaluation Simulator</div>
+              <div className="card-title">
+                <Sparkles size={16} style={{ color: 'var(--accent-secondary)' }} />
+                Policy Evaluation Simulator
+              </div>
               <div className="card-subtitle">
-                Test how an intercepted agent tool request is evaluated across active rules
+                Run a quick preset or customize parameters to trace rule evaluation
               </div>
             </div>
           </div>
           <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
+            <div>
+              <div className="form-label" style={{ marginBottom: 6 }}>1-Click Example Scenarios</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => applyPreset('agt-05', 'web_search', 'public', false)}
+                >
+                  Permitted Search
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => applyPreset('agt-05', 'raw_sql_dump', 'public', false)}
+                >
+                  Unauthorized DB
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => applyPreset('agt-01', 'export_csv_report', 'confidential', false)}
+                >
+                  Confidential Export
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => applyPreset('agt-02', 'write_protected_file', 'public', true)}
+                >
+                  Protected File
+                </button>
+              </div>
+            </div>
+
             <div className="form-field">
               <label className="form-label" htmlFor="eval-agent">Requesting Agent</label>
               <select
@@ -443,7 +514,7 @@ export const PolicyStudioPage: React.FC = () => {
               </select>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div className="form-row-2">
               <div className="form-field">
                 <label className="form-label" htmlFor="eval-sens">Data Sensitivity</label>
                 <select
@@ -458,7 +529,7 @@ export const PolicyStudioPage: React.FC = () => {
                 </select>
               </div>
               <div className="form-field" style={{ justifyContent: 'flex-end' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.84rem', paddingBottom: 8 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.84rem', minHeight: 38 }}>
                   <input
                     type="checkbox"
                     checked={testProtectedPath}
@@ -469,14 +540,18 @@ export const PolicyStudioPage: React.FC = () => {
               </div>
             </div>
 
-            <button type="button" className="btn btn-primary" onClick={evaluateRequest}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => runEvaluationWith(testAgentId, testTool, testSensitivity, testProtectedPath)}
+            >
               <Play size={15} /> Evaluate Request
             </button>
 
             {evalResult && (
               <div
                 style={{
-                  marginTop: 6,
+                  marginTop: 4,
                   padding: 13,
                   borderRadius: 'var(--radius-md)',
                   background: 'var(--bg-inset)',
@@ -487,13 +562,13 @@ export const PolicyStudioPage: React.FC = () => {
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                     FINAL DECISION
                   </span>
                   <DecisionBadge decision={evalResult.finalDecision} />
                 </div>
-                <div style={{ fontSize: '0.82rem' }}>
-                  Triggered by:{' '}
+                <div style={{ fontSize: '0.81rem' }}>
+                  Matched:{' '}
                   <strong style={{ color: 'var(--accent-primary)' }}>{evalResult.matchedPolicyName}</strong>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -508,7 +583,7 @@ export const PolicyStudioPage: React.FC = () => {
                         borderRadius: 'var(--radius-sm)',
                         background: step.matched ? 'var(--bg-surface-secondary)' : 'transparent',
                         border: '1px solid var(--border-subtle)',
-                        fontSize: '0.78rem',
+                        fontSize: '0.77rem',
                       }}
                     >
                       {step.matched ? (
@@ -547,7 +622,7 @@ export const PolicyStudioPage: React.FC = () => {
             </div>
             <form onSubmit={handleSubmit(onSubmitPolicy)} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
               <div className="panel-body form-grid">
-                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 12 }}>
+                <div className="form-row-3">
                   <div className="form-field">
                     <label className="form-label" htmlFor="pol-name">Policy Name</label>
                     <input id="pol-name" className="input" {...register('name')} />
@@ -574,7 +649,7 @@ export const PolicyStudioPage: React.FC = () => {
                   {errors.description && <span className="form-error">{errors.description.message}</span>}
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div className="form-row-2">
                   <div className="form-field">
                     <label className="form-label" htmlFor="pol-agents">Target Agents</label>
                     <input id="pol-agents" className="input mono" {...register('targetAgents')} />

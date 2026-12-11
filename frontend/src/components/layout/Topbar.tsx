@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Compass,
   Layers,
   Menu,
   Moon,
@@ -102,12 +103,12 @@ export const Topbar: React.FC<TopbarProps> = ({
           <kbd className="global-search-kbd">Ctrl+K</kbd>
         </button>
 
-        {/* Environment Selector */}
         <div className="popover-anchor" ref={envRef}>
           <button
             type="button"
             className="topbar-select-btn"
             aria-expanded={envOpen}
+            aria-label="Select environment profile"
             onClick={() => {
               setEnvOpen((v) => !v);
               setNotifOpen(false);
@@ -183,7 +184,6 @@ export const Topbar: React.FC<TopbarProps> = ({
           </AnimatePresence>
         </div>
 
-        {/* Notification Center */}
         <div className="popover-anchor" ref={notifRef}>
           <button
             type="button"
@@ -267,7 +267,6 @@ export const Topbar: React.FC<TopbarProps> = ({
           </AnimatePresence>
         </div>
 
-        {/* Theme Switch */}
         <button
           type="button"
           className="topbar-icon-btn"
@@ -278,7 +277,6 @@ export const Topbar: React.FC<TopbarProps> = ({
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </button>
 
-        {/* User Profile Menu */}
         <div className="popover-anchor" ref={profileRef}>
           <button
             type="button"
@@ -311,6 +309,17 @@ export const Topbar: React.FC<TopbarProps> = ({
                   </div>
                 </div>
                 <div style={{ padding: 6, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      setProfileOpen(false);
+                      navigate('/welcome');
+                    }}
+                  >
+                    <Compass size={15} /> Revisit Platform Intro
+                  </button>
                   <button
                     type="button"
                     className="btn btn-ghost"

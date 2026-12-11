@@ -2,10 +2,12 @@
 
 **Design and Development of a Runtime Security and Governance Framework for Autonomous AI Agents**
 
+*Secure Every Agent. Govern Every Action.*
+
 AgentShield is an enterprise-grade AI cybersecurity and governance platform designed to sit as an independent control plane between autonomous AI agents and the external tools, APIs, and data stores they invoke.
 
-> **Current Milestone:** **Frontend UI Foundation**  
-> This repository currently delivers the complete interactive React + TypeScript frontend foundation across all eight operational workspaces using centralized, clearly labeled demonstration data. The Python FastAPI control plane and PostgreSQL persistence layer are planned for the next development milestone.
+> **Current Milestone:** **Frontend UI Foundation & Responsive Redesign**  
+> This repository delivers the complete interactive, responsive React + TypeScript frontend across a dedicated first-visit Welcome & Workflow Walkthrough experience and all eight operational workspaces using centralized, clearly labeled demonstration data. The Python FastAPI control plane and PostgreSQL persistence layer are planned for the next development milestone.
 
 ---
 
@@ -23,24 +25,30 @@ AgentShield addresses these gaps by modeling a 9-stage runtime mediation flow:
 
 ---
 
-## Key Features (Frontend UI Foundation)
+## Key Features
 
+### First-Visit Welcome & Workflow Walkthrough (`/welcome`, `/how-it-works`)
+- Dedicated **Welcome Screen** shown on initial visit (`localStorage` persisted via `agentshield.welcome.completed`, revisit anytime from the Sidebar, Topbar user menu, or Settings).
+- Original SVG shield-and-network visual illustrating autonomous agents mediated by the AgentShield Gateway.
+- Primary CTA (**Enter Security Console**) to enter `/dashboard` and secondary CTA (**Explore How It Works**) leading to a 6-step runtime security workflow and tri-state decision matrix (`ALLOW` / `REVIEW` / `BLOCK`).
+
+### Eight Responsive Operational Workspaces (375px Mobile → 1440px+ Desktop)
 1. **Command Center (`/dashboard`)**
-   - Live-style posture KPIs with initial mount counters, animated 9-stage Security Topology with traffic path filters (`ALLOW`, `BLOCK`, `REVIEW`), Recharts activity chart (`24H`, `7D`, `30D`), threat timeline, recent security events table with inspection drawer, agent health summary, recommendations, and an interactive frontend **Run Security Assessment** demonstration.
+   - Hero 9-stage **Runtime Security Mediation Topology** with traffic filters (`ALL`, `ALLOW`, `BLOCK`, `REVIEW`), SVG **Security Posture Gauge**, 5-metric telemetry ribbon, Recharts activity chart (`24H`, `7D`, `30D`), threat timeline, responsive events table/cards + drawer, agent health summary, recommendations, and an interactive **Run Security Assessment** demonstration.
 2. **Agent Identity Studio (`/agents`)**
-   - Searchable, filterable registry of AI agents with owner, model, risk tier, verification method (`SPIFFE_X509`, `ED25519_KEY`, `SIGNED_JWT`), bound tools, detailed inspection drawer, Zod-validated registration/editing modal, and activation toggle confirmation.
+   - Identity Cards & Registry Table views, search/status/risk filters, cryptographic fingerprint & bound-tool inspection drawer, Zod-validated registration/editing modal, and activation toggle confirmation.
 3. **Policy Enforcement Studio (`/policies`)**
-   - Priority-ordered authorization policies (`ALLOW`, `BLOCK`, `REVIEW`), enable/disable switches, Zod-validated policy editor, session policy change history, and a live in-browser **Policy Evaluation Simulator**.
+   - Readable `IF Agent AND Tool THEN Verdict` rule cards, enable/disable switches, Zod-validated policy editor, policy change history, and a live in-browser **Policy Evaluation Simulator** with 1-click preset scenarios.
 4. **Threat Detection Studio (`/threats`)**
-   - Categorized inspection across 6 threat classes (Direct Prompt Injection, Indirect Prompt Injection, Unauthorized Tool Invocation, Sensitive Data Exposure, Suspicious Execution Pattern, Privilege Escalation), severity/triage filters, and evidence investigation drawer.
+   - Split Investigation Workbench on desktop and slide-over investigation drawer on tablet/mobile across 6 threat categories (Direct Prompt Injection, Indirect Prompt Injection, Unauthorized Tool Invocation, Sensitive Data Exposure, Suspicious Execution Pattern, Privilege Escalation).
 5. **Agent Architecture (`/architecture`)**
-   - Interactive React Flow (`@xyflow/react`) topology with zoom, pan, minimap, path highlighting, a 10-node Control Plane view, an Agent-to-Tool permission graph view, and a Node Inspector panel.
+   - Interactive React Flow (`@xyflow/react`) topology with touch drag/zoom, minimap, `ALLOW`/`BLOCK`/`REVIEW` path highlighting, 10-node Control Plane view, Agent-to-Tool graph view, and Node Inspector.
 6. **Approval & Audit Center (`/governance`)**
-   - Human-in-the-loop approval queue with mandatory confirmation rationale dialogs, plus a **Tamper-Evident Audit Explorer** using Web Crypto `SHA-256` hash chaining (`Verify Hash Chain` and `Simulate Tamper` academic demo).
+   - Human-in-the-loop approval queue with mandatory confirmation rationale dialogs, plus a **Tamper-Evident Audit Explorer** featuring a visual **Hash-Chain Timeline** and table view powered by Web Crypto `SHA-256` verification (`Verify Hash Chain` and `Simulate Tamper` controls).
 7. **Security Verification Lab (`/verification`)**
-   - 8 structured security verification scenarios (`TEST-01` through `TEST-08`), historical session test runs, an empty-state preview for unconnected live backends, and an explicitly labeled illustrative comparative baseline evaluation (`Baseline A`, `Baseline B`, `Proposed AgentShield`).
+   - 8 security verification scenarios (`TEST-01` through `TEST-08`), historical session test runs, live empty-state preview, and explicitly labeled illustrative comparative baseline evaluation (`Baseline A`, `Baseline B`, `Proposed AgentShield`).
 8. **Integrations & Environment (`/integrations`)**
-   - Environment readiness cards for Ollama, Hosted LLM Providers, LangGraph, FastAPI, PostgreSQL, OpenTelemetry, and Sandboxed Tool Connectors—with honest disconnected status reporting and masked secret fields.
+   - Connection-management cards for Ollama, Hosted LLM Providers, LangGraph, FastAPI, PostgreSQL, OpenTelemetry, and Sandboxed Tool Connectors—with honest disconnected status reporting and masked secret fields.
 
 ---
 
@@ -48,7 +56,7 @@ AgentShield addresses these gaps by modeling a 9-stage runtime mediation flow:
 
 - **UI Framework:** React 18 (`^18.3.1`), TypeScript (`^5.7.2`), Vite (`^6.0.6`)
 - **Routing:** React Router (`react-router-dom@^7.1.1`) with route-level `React.lazy` code splitting
-- **Styling:** Custom CSS architecture with Dark (`#101824` / `#35D6D0`) and Light (`#F3F6FA` / `#087F9D`) theme tokens, `Inter` & `JetBrains Mono` typography
+- **Styling:** Custom CSS architecture with Dark (`#0B121C` / `#35D6D0`) and Light (`#F2F5F9` / `#087F9D`) theme tokens, `Inter` & `JetBrains Mono` typography, mobile bottom navigation, and responsive card-table transforms
 - **Icons & Motion:** `lucide-react`, `motion` (`MotionConfig reducedMotion="user"`)
 - **Visualization & Forms:** `recharts`, `@xyflow/react`, `react-hook-form`, `zod`, `@hookform/resolvers`
 
@@ -72,15 +80,15 @@ AgentShield/
     ├── vite.config.ts
     └── src/
         ├── app/                     # App.tsx, router.tsx, providers.tsx
-        ├── components/              # Reusable shell, cards, tables, drawers, dialogs, badges
+        ├── components/              # Reusable shell, mobile nav, cards, tables, drawers, dialogs
         ├── contexts/                # ThemeContext, ToastContext, AppStateContext
         ├── services/
         │   ├── api/                 # Typed API client & service layer for FastAPI integration
         │   └── mock/                # Centralized demonstration fixtures
-        ├── styles/                  # Design tokens, base, layout, component & workspace CSS
+        ├── styles/                  # Design tokens, base, layout, component, workspace & welcome CSS
         ├── types/                   # Shared TypeScript domain interfaces
-        ├── utils/                   # Web Crypto SHA-256 hashing & timestamp formatters
-        └── workspaces/              # Dedicated modules for all 8 workspaces
+        ├── utils/                   # Web Crypto SHA-256 hashing, timestamp & welcome state helpers
+        └── workspaces/              # Welcome, How It Works, and all 8 security workspaces
 ```
 
 ---
@@ -112,7 +120,7 @@ On Windows PowerShell, use `npm.cmd` if execution policy restricts `npm`.
 
 ## Current Implementation Status & Known Limitations
 
-- **Implemented:** Complete frontend UI foundation, light/dark themes, responsive shell, global search (`Ctrl+K`), notification center, all 8 interactive workspaces, Zod form validation, client-side policy simulator, and browser-based SHA-256 hash-chain demonstration.
+- **Implemented:** Dedicated first-visit Welcome & How It Works screens, responsive dark/light design system (`375px`–`1440px+`), mobile bottom bar & slide-out drawer, responsive table-to-card transforms, global search (`Ctrl+K`), notification center, all 8 interactive workspaces, Zod form validation, client-side policy simulator, and browser-based SHA-256 hash-chain demonstration.
 - **Not Yet Implemented (Planned Next Milestone):** Python FastAPI backend (`VITE_API_TARGET=http://127.0.0.1:8000`), PostgreSQL storage, live LangGraph / Ollama tool interception proxy, and empirical evaluation benchmark execution.
 - **Data Disclaimer:** All metrics, threats, agent telemetry, and baseline comparison numbers displayed in `Sandbox Demo` mode are demonstration fixtures, clearly labeled in the UI.
 

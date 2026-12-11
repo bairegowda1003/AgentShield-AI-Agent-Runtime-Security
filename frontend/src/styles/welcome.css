@@ -1,0 +1,430 @@
+/* ==========================================================================
+   Welcome & How It Works Experience
+   ========================================================================== */
+
+.welcome-page {
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 76% 36%, rgba(53, 214, 208, 0.12), transparent 44%),
+    radial-gradient(circle at 18% 18%, rgba(117, 169, 255, 0.1), transparent 40%),
+    var(--bg-main);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
+}
+
+.welcome-topbar {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 18px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.welcome-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.welcome-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 16px 24px 48px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 32px;
+}
+
+.welcome-hero-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  align-items: center;
+  gap: 32px;
+}
+
+.welcome-hero-copy {
+  min-width: 0;
+}
+
+.welcome-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: var(--radius-full);
+  background: var(--accent-primary-dim);
+  border: 1px solid var(--accent-primary-border);
+  color: var(--accent-primary);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  width: fit-content;
+}
+
+.welcome-title {
+  font-size: clamp(1.95rem, 3.6vw, 3.05rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+  margin-top: 14px;
+}
+
+.welcome-official-title {
+  margin-top: 10px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--accent-secondary);
+}
+
+.welcome-lead {
+  margin-top: 14px;
+  font-size: 1.02rem;
+  color: var(--text-secondary);
+  line-height: 1.62;
+  max-width: 58ch;
+}
+
+.welcome-cta-row {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.welcome-cta-primary {
+  min-height: 44px;
+  padding: 0 20px;
+  font-size: 0.92rem;
+  box-shadow: var(--shadow-shield);
+}
+
+.welcome-cta-secondary {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 0.92rem;
+}
+
+/* ==========================================================================
+   Right-Side 3D Animated AgentShield Emblem Stage
+   ========================================================================== */
+
+.hero-shield-stage {
+  position: relative;
+  width: 100%;
+  max-width: 500px;
+  aspect-ratio: 500 / 440;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hero-backdrop-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Holographic Rotating Circular Platform */
+.holo-platform-perspective {
+  position: absolute;
+  left: 50%;
+  bottom: 4%;
+  width: 66%;
+  aspect-ratio: 1 / 1;
+  transform: translateX(-50%) perspective(720px) rotateX(74deg);
+  pointer-events: none;
+}
+
+.holo-platform-disc {
+  width: 100%;
+  height: 100%;
+  animation: holoSpin 18s linear infinite;
+}
+
+/* CSS 3D Multi-Plane Shield Stack */
+.shield-3d-viewport {
+  position: relative;
+  width: 56%;
+  aspect-ratio: 280 / 320;
+  margin-top: -12%;
+  perspective: 960px;
+  animation: shieldEntrance 750ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.shield-3d-rig {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: shield3dMotion 7.5s ease-in-out 500ms infinite;
+}
+
+.shield-plane {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.shield-plane-back {
+  transform: translateZ(-16px);
+  filter: drop-shadow(0 18px 24px rgba(3, 8, 16, 0.65));
+}
+
+.shield-plane-main {
+  transform: translateZ(0px);
+  filter: drop-shadow(0 0 18px rgba(53, 214, 208, 0.24));
+}
+
+.shield-plane-crest {
+  transform: translateZ(18px);
+  filter: drop-shadow(0 6px 12px rgba(2, 8, 18, 0.55));
+}
+
+.shield-outline-illuminate {
+  stroke-dasharray: 980;
+  stroke-dashoffset: 0;
+  animation: outlineIlluminate 950ms ease-out both;
+}
+
+.shield-light-beam {
+  animation: scanBeamSweep 5.5s ease-in-out 900ms infinite;
+}
+
+.hero-ring-cw {
+  transform-origin: 250px 196px;
+  animation: ringSpinCW 28s linear infinite;
+}
+
+.hero-ring-ccw {
+  transform-origin: 250px 196px;
+  animation: ringSpinCCW 22s linear infinite;
+}
+
+.hero-glow-pulse {
+  transform-origin: 250px 196px;
+  animation: glowPulse 4.6s ease-in-out infinite;
+}
+
+.hero-particle-a {
+  animation: heroParticleDriftA 4.6s ease-in-out infinite;
+}
+
+.hero-particle-b {
+  animation: heroParticleDriftB 5.4s ease-in-out infinite;
+}
+
+@keyframes shieldEntrance {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes outlineIlluminate {
+  from {
+    stroke-dashoffset: 980;
+    opacity: 0.35;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes shield3dMotion {
+  0%, 100% {
+    transform: rotateY(-10deg) rotateX(3deg) translateY(0px);
+  }
+  50% {
+    transform: rotateY(10deg) rotateX(-2deg) translateY(-7px);
+  }
+}
+
+@keyframes scanBeamSweep {
+  0% {
+    transform: translateX(-80px) skewX(-18deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  52% {
+    transform: translateX(460px) skewX(-18deg);
+    opacity: 0.9;
+  }
+  60%, 100% {
+    transform: translateX(460px) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes holoSpin {
+  from {
+    transform: rotateZ(0deg);
+  }
+  to {
+    transform: rotateZ(360deg);
+  }
+}
+
+@keyframes ringSpinCW {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ringSpinCCW {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes glowPulse {
+  0%, 100% {
+    opacity: 0.85;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes heroParticleDriftA {
+  0%, 100% {
+    transform: translateY(0px);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateY(-7px);
+    opacity: 0.25;
+  }
+}
+
+@keyframes heroParticleDriftB {
+  0%, 100% {
+    transform: translateY(0px);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translateY(6px);
+    opacity: 0.8;
+  }
+}
+
+/* Three Pillars */
+.welcome-pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.welcome-pillar-card {
+  padding: 18px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+/* How It Works Walkthrough */
+.workflow-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.workflow-step-card {
+  padding: 18px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.decision-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 1020px) {
+  .welcome-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .hero-shield-stage {
+    max-width: 400px;
+  }
+  .welcome-pillars-grid,
+  .workflow-steps-grid,
+  .decision-matrix-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .welcome-topbar {
+    padding: 14px 14px;
+  }
+  .welcome-main {
+    padding: 10px 14px 36px;
+    gap: 24px;
+  }
+  .hero-shield-stage {
+    max-width: min(330px, 90vw);
+  }
+  .welcome-cta-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .welcome-cta-row .btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shield-3d-viewport,
+  .shield-3d-rig,
+  .holo-platform-disc,
+  .shield-outline-illuminate,
+  .shield-light-beam,
+  .hero-ring-cw,
+  .hero-ring-ccw,
+  .hero-glow-pulse,
+  .hero-particle-a,
+  .hero-particle-b {
+    animation: none !important;
+  }
+  .shield-light-beam {
+    opacity: 0;
+  }
+}

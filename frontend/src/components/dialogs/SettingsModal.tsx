@@ -1,9 +1,11 @@
 import React, { useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Moon, RotateCcw, Sun, X } from 'lucide-react';
+import { Compass, Moon, RotateCcw, Sun, X } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useAppState } from '@/contexts/AppStateContext';
 import { useToast } from '@/contexts/ToastContext';
+import { resetWelcomeCompleted } from '@/utils/welcome';
 
 export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   open,
@@ -12,6 +14,7 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
   const { theme, setTheme } = useTheme();
   const { environment, setEnvironment, resetDemoSession } = useAppState();
   const { pushToast } = useToast();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!open) return;
@@ -49,7 +52,7 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
               <div>
                 <h2 style={{ fontSize: '1.06rem', fontWeight: 700 }}>Workspace Settings</h2>
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                  Appearance, environment profile, and demonstration session state.
+                  Appearance, environment profile, welcome experience, and session state.
                 </p>
               </div>
               <button
@@ -61,12 +64,12 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
                 <X size={16} />
               </button>
             </div>
-            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
                 <div className="form-label" style={{ marginBottom: 8 }}>
                   Interface Theme
                 </div>
-                <div style={{ display: 'flex', gap: 10 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                   <button
                     type="button"
                     className={`btn ${theme === 'dark' ? 'btn-primary' : 'btn-secondary'}`}
@@ -101,6 +104,37 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
                 <p className="form-hint" style={{ marginTop: 6 }}>
                   Frontend foundation milestone: live security enforcement requires the upcoming FastAPI + PostgreSQL backend.
                 </p>
+              </div>
+
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-surface-secondary)',
+                  border: '1px solid var(--border-default)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>Welcome &amp; Introduction</div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                    Reopen the AgentShield welcome landing screen or reset first-visit state.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    resetWelcomeCompleted();
+                    onClose();
+                    navigate('/welcome');
+                  }}
+                >
+                  <Compass size={14} /> Open Intro
+                </button>
               </div>
 
               <div

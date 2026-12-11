@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
+import { Activity, Bot, FileCheck2, LayoutGrid, ShieldAlert } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Topbar } from '@/components/layout/Topbar';
 import { GlobalSearchModal } from '@/components/dialogs/GlobalSearchModal';
@@ -55,6 +56,47 @@ export const AppShell: React.FC = () => {
           </AnimatePresence>
         </main>
       </div>
+
+      {/* Responsive Mobile Bottom Quick Navigation */}
+      <nav className="mobile-bottom-nav" aria-label="Mobile quick navigation">
+        <NavLink
+          to="/dashboard"
+          className={({ isActive }) => `mobile-bottom-item ${isActive ? 'active' : ''}`}
+        >
+          <Activity size={18} />
+          <span>Command</span>
+        </NavLink>
+        <NavLink
+          to="/agents"
+          className={({ isActive }) => `mobile-bottom-item ${isActive ? 'active' : ''}`}
+        >
+          <Bot size={18} />
+          <span>Agents</span>
+        </NavLink>
+        <NavLink
+          to="/policies"
+          className={({ isActive }) => `mobile-bottom-item ${isActive ? 'active' : ''}`}
+        >
+          <FileCheck2 size={18} />
+          <span>Policies</span>
+        </NavLink>
+        <NavLink
+          to="/threats"
+          className={({ isActive }) => `mobile-bottom-item ${isActive ? 'active' : ''}`}
+        >
+          <ShieldAlert size={18} />
+          <span>Threats</span>
+        </NavLink>
+        <button
+          type="button"
+          className="mobile-bottom-item"
+          onClick={() => setMobileOpen(true)}
+          aria-label="Open all workspaces menu"
+        >
+          <LayoutGrid size={18} />
+          <span>Workspaces</span>
+        </button>
+      </nav>
 
       <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

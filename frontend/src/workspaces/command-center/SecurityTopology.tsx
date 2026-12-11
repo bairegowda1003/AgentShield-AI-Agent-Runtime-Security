@@ -19,6 +19,7 @@ type TrafficFilter = 'ALL' | 'ALLOW' | 'BLOCK' | 'REVIEW';
 
 interface TopologyStage {
   id: string;
+  step: string;
   title: string;
   shortRole: string;
   icon: LucideIcon;
@@ -30,22 +31,25 @@ interface TopologyStage {
 const STAGES: TopologyStage[] = [
   {
     id: 'user',
+    step: '01',
     title: 'User Request',
     shortRole: 'Prompt / Trigger',
     icon: User,
     description: 'External user prompt or automated workflow trigger initiates an agent task.',
-    telemetryHint: 'Input boundary sanitized before agent reasoning',
+    telemetryHint: 'Input boundary sanitized before reasoning',
   },
   {
     id: 'agent',
+    step: '02',
     title: 'AI Agent',
     shortRole: 'Identity + Reasoning',
     icon: Bot,
     description: 'Autonomous LLM agent proposes a tool call using its assigned cryptographic identity.',
-    telemetryHint: '6 registered identities (5 active, 1 pending verification)',
+    telemetryHint: 'SPIFFE / Ed25519 / JWT credential attached',
   },
   {
     id: 'gateway',
+    step: '03',
     title: 'AgentShield Gateway',
     shortRole: 'Interception Proxy',
     icon: Shield,
@@ -55,14 +59,16 @@ const STAGES: TopologyStage[] = [
   },
   {
     id: 'policy',
+    step: '04',
     title: 'Policy Engine',
     shortRole: 'Priority Rules',
     icon: Gavel,
     description: 'Evaluates priority-ordered ALLOW, BLOCK, and REVIEW policies against agent identity & tool scope.',
-    telemetryHint: '5 deterministic rules active (avg ~14ms simulated)',
+    telemetryHint: 'Deterministic rule precedence (P5 -> P20)',
   },
   {
     id: 'threat',
+    step: '05',
     title: 'Threat Inspection',
     shortRole: 'PI & DLP Scan',
     icon: FileSearch,
@@ -71,6 +77,7 @@ const STAGES: TopologyStage[] = [
   },
   {
     id: 'decision',
+    step: '06',
     title: 'Authorization Decision',
     shortRole: 'Verdict Gate',
     icon: ShieldCheck,
@@ -79,6 +86,7 @@ const STAGES: TopologyStage[] = [
   },
   {
     id: 'outcome',
+    step: '07',
     title: 'ALLOW / BLOCK / REVIEW',
     shortRole: 'Tri-State Branch',
     icon: Terminal,
@@ -87,14 +95,16 @@ const STAGES: TopologyStage[] = [
   },
   {
     id: 'execution',
+    step: '08',
     title: 'Controlled Tool Exec',
     shortRole: 'Sandboxed Target',
     icon: Wrench,
     description: 'Executes authorized tool invocation inside least-privilege connector boundaries.',
-    telemetryHint: 'Only ALLOW or human-APPROVED actions reach tools',
+    telemetryHint: 'Only ALLOW or human-APPROVED calls reach tools',
   },
   {
     id: 'audit',
+    step: '09',
     title: 'Audit Logging',
     shortRole: 'SHA-256 Chain',
     icon: ScrollText,
@@ -112,26 +122,26 @@ export const SecurityTopology: React.FC<{ activeAssessmentStage?: number | null 
 
   const selectedStage = STAGES.find((s) => s.id === selectedId) ?? STAGES[2];
 
-  const strokeColorFor = (index: number) => {
-    if (trafficFilter === 'ALLOW') return 'var(--status-success)';
-    if (trafficFilter === 'BLOCK') return 'var(--status-critical)';
-    if (trafficFilter === 'REVIEW') return 'var(--status-warning)';
-    if (index === 5 || index === 6) return 'var(--status-warning)';
-    if (index >= 7) return 'var(--status-success)';
-    return 'var(--accent-primary)';
-  };
+  const flowColor =
+    trafficFilter === 'ALLOW'
+      ? 'var(--status-success)'
+      : trafficFilter === 'BLOCK'
+        ? 'var(--status-critical)'
+        : trafficFilter === 'REVIEW'
+          ? 'var(--status-warning)'
+          : 'var(--accent-primary)';
 
   return (
-    <div className="card">
-      <div className="card-header" style={{ flexWrap: 'wrap' }}>
+    <section className="card" aria-label="AgentShield Runtime Security Topology">
+      <div className="card-header">
         <div className="card-title-wrap">
           <div className="card-title">
-            <Shield size={17} style={{ color: 'var(--accent-primary)' }} />
-            AgentShield Security Topology
-            <StatusBadge variant="cyan">9-Stage Runtime Flow</StatusBadge>
+            <Shield size={18} style={{ color: 'var(--accent-primary)' }} />
+            Runtime Security Mediation Topology
+            <StatusBadge variant="cyan">9-Stage Control Plane</StatusBadge>
           </div>
           <div className="card-subtitle">
-            Click any security stage to inspect its mediation role. Filter paths by enforcement decision.
+            Primary runtime interception journey from agent request to SHA-256 audit logging. Select any stage to inspect controls.
           </div>
         </div>
 
@@ -152,7 +162,7 @@ export const SecurityTopology: React.FC<{ activeAssessmentStage?: number | null 
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={() => setAnimateFlow((v) => !v)}
-            aria-label={animateFlow ? 'Pause flow particles' : 'Resume flow particles'}
+            aria-label={animateFlow ? 'Pause flow animation' : 'Resume flow animation'}
           >
             {animateFlow ? <Pause size={13} /> : <Play size={13} />}
             {animateFlow ? 'Pause Flow' : 'Resume Flow'}
@@ -168,7 +178,7 @@ export const SecurityTopology: React.FC<{ activeAssessmentStage?: number | null 
               const isSelected = stage.id === selectedId;
               const isAssessmentHighlighted = activeAssessmentStage === idx;
               return (
-                <React.Fragment key={stage.id}>
+                <div key={stage.id} className="topology-node-wrap">
                   <button
                     type="button"
                     onClick={() => setSelectedId(stage.id)}
@@ -184,6 +194,7 @@ export const SecurityTopology: React.FC<{ activeAssessmentStage?: number | null 
                         : undefined
                     }
                   >
+                    <span className="topology-step-num">{stage.step}</span>
                     <span
                       style={{
                         width: 30,
@@ -207,26 +218,20 @@ export const SecurityTopology: React.FC<{ activeAssessmentStage?: number | null 
                       {stage.shortRole}
                     </span>
                   </button>
-
-                  {idx < STAGES.length - 1 && (
-                    <div className="topology-connector" aria-hidden="true">
-                      <svg width="26" height="20" viewBox="0 0 26 20">
-                        <line
-                          x1="0"
-                          y1="10"
-                          x2="21"
-                          y2="10"
-                          stroke={strokeColorFor(idx)}
-                          strokeWidth="2"
-                          className={animateFlow ? 'flow-path-animated' : undefined}
-                        />
-                        <polygon points="19,6 26,10 19,14" fill={strokeColorFor(idx)} />
-                      </svg>
-                    </div>
-                  )}
-                </React.Fragment>
+                </div>
               );
             })}
+          </div>
+
+          <div className="topology-flow-bar" aria-hidden="true">
+            <div
+              className={animateFlow ? 'topology-flow-pulse' : undefined}
+              style={{
+                background: `linear-gradient(90deg, transparent, ${flowColor}, transparent)`,
+                width: animateFlow ? '45%' : '100%',
+                opacity: animateFlow ? 0.9 : 0.35,
+              }}
+            />
           </div>
         </div>
 
@@ -234,7 +239,9 @@ export const SecurityTopology: React.FC<{ activeAssessmentStage?: number | null 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <selectedStage.icon size={18} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
             <div>
-              <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>{selectedStage.title}</div>
+              <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>
+                Stage {selectedStage.step}: {selectedStage.title}
+              </div>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 {selectedStage.description}
               </div>
@@ -245,6 +252,6 @@ export const SecurityTopology: React.FC<{ activeAssessmentStage?: number | null 
           </span>
         </div>
       </div>
-    </div>
+    </section>
   );
 };
