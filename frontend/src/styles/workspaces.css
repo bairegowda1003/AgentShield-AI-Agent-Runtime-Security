@@ -31,56 +31,165 @@
   border-radius: 50%;
 }
 
-/* Command Center Hero Split: Posture Gauge + Telemetry Ribbon */
-.command-hero-strip {
+/* Command Center 6-KPI Grid & Posture + Analytics Split */
+.kpi-6-grid {
   display: grid;
-  grid-template-columns: 290px 1fr;
-  gap: 14px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
   margin-bottom: 16px;
 }
 
-.posture-gauge-card {
-  background: linear-gradient(145deg, var(--bg-surface) 0%, var(--bg-surface-secondary) 100%);
-  border: 1px solid var(--accent-primary-border);
-  border-radius: var(--radius-lg);
-  padding: 16px 18px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  box-shadow: var(--shadow-shield);
+.kpi-4-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
 }
 
-.telemetry-ribbon-grid {
+.kpi-5-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
-}
-
-.command-grid-2 {
-  display: grid;
-  grid-template-columns: 1.45fr 1fr;
-  gap: 16px;
   margin-bottom: 16px;
 }
 
-@media (max-width: 1280px) {
-  .command-hero-strip {
-    grid-template-columns: 1fr;
-  }
-  .telemetry-ribbon-grid {
+@media (max-width: 1220px) {
+  .kpi-5-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 1120px) {
-  .command-grid-2 {
-    grid-template-columns: 1fr;
+  .kpi-4-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 640px) {
-  .telemetry-ribbon-grid {
+  .kpi-5-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .kpi-4-grid,
+  .kpi-5-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.posture-analytics-grid {
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.posture-panel-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+}
+
+.posture-score-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-secondary);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 12px;
+}
+
+.posture-checks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.posture-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-secondary);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.81rem;
+}
+
+.severity-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.severity-chip-btn {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface-secondary);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  transition: border-color var(--duration-fast), background-color var(--duration-fast);
+}
+
+.severity-chip-btn:hover {
+  border-color: var(--border-strong);
+}
+
+.severity-chip-btn.active {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-dim);
+}
+
+.agent-health-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1360px) {
+  .kpi-6-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .posture-analytics-grid {
+    grid-template-columns: 340px 1fr;
+  }
+}
+
+@media (max-width: 1120px) {
+  .posture-analytics-grid,
+  .command-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .agent-health-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .kpi-6-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .severity-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .agent-health-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 440px) {
+  .kpi-6-grid {
+    grid-template-columns: 1fr;
   }
 }
 

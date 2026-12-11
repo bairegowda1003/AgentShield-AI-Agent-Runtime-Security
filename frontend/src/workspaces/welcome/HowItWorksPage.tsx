@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -77,15 +77,17 @@ export const HowItWorksPage: React.FC = () => {
   return (
     <div className="welcome-page">
       <header className="welcome-topbar">
-        <div className="welcome-brand">
+        <Link
+          to="/welcome"
+          className="welcome-brand"
+          aria-label="Go to AgentShield home"
+        >
           <AgentShieldLogo size={34} />
           <div>
-            <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>AgentShield</div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-              Runtime Security Workflow
-            </div>
+            <div className="welcome-brand-name">AgentShield</div>
+            <div className="welcome-brand-sub">Runtime Security Workflow</div>
           </div>
-        </div>
+        </Link>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <button

@@ -1,12 +1,12 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
   ArrowRight,
   Compass,
-  FileCheck2,
+  LockKeyhole,
   Moon,
-  ScrollText,
+  ShieldAlert,
   ShieldCheck,
   Sun,
 } from 'lucide-react';
@@ -18,21 +18,18 @@ import { markWelcomeCompleted } from '@/utils/welcome';
 const CAPABILITIES = [
   {
     icon: ShieldCheck,
-    title: 'Runtime Agent Protection',
-    description:
-      'Verifies cryptographic agent identities and intercepts every autonomous tool invocation at the AgentShield Gateway before external execution.',
+    title: 'Agent Protection',
+    description: 'Monitor AI agents and control the tools they can access.',
   },
   {
-    icon: FileCheck2,
-    title: 'Policy-Based Governance',
-    description:
-      'Evaluates priority-ordered ALLOW, BLOCK, and REVIEW rules and pauses high-risk actions for explicit human-in-the-loop approval.',
+    icon: LockKeyhole,
+    title: 'Smart Access Control',
+    description: 'Allow, block or request approval for sensitive actions.',
   },
   {
-    icon: ScrollText,
-    title: 'Threat Detection and Auditability',
-    description:
-      'Inspects payloads for prompt injection, unauthorized tool access, and PII leakage while chaining decisions into SHA-256 audit logs.',
+    icon: ShieldAlert,
+    title: 'Threat Detection',
+    description: 'Detect suspicious activity and maintain secure audit records.',
   },
 ];
 
@@ -48,17 +45,17 @@ export const WelcomePage: React.FC = () => {
   return (
     <div className="welcome-page">
       <header className="welcome-topbar">
-        <div className="welcome-brand">
+        <Link
+          to="/welcome"
+          className="welcome-brand"
+          aria-label="Go to AgentShield home"
+        >
           <AgentShieldLogo size={36} />
           <div>
-            <div style={{ fontWeight: 700, fontSize: '1.08rem', letterSpacing: '-0.02em' }}>
-              AgentShield
-            </div>
-            <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
-              AI Agent Security &amp; Governance
-            </div>
+            <div className="welcome-brand-name">AgentShield</div>
+            <div className="welcome-brand-sub">AI Agent Security &amp; Governance</div>
           </div>
-        </div>
+        </Link>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <button
@@ -69,9 +66,6 @@ export const WelcomePage: React.FC = () => {
             title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={handleEnterConsole}>
-            Console <ArrowRight size={14} />
           </button>
         </div>
       </header>
@@ -84,18 +78,16 @@ export const WelcomePage: React.FC = () => {
           transition={{ duration: 0.28 }}
         >
           <div className="welcome-hero-copy">
-            <span className="welcome-eyebrow">
-              RUNTIME SECURITY &amp; GOVERNANCE PLATFORM
-            </span>
+            <span className="welcome-eyebrow">AI AGENT SECURITY PLATFORM</span>
 
-            <h1 className="welcome-title">Secure Every Agent. Govern Every Action.</h1>
-
-            <p className="welcome-official-title">
-              AgentShield: Design and Development of a Runtime Security and Governance Framework for Autonomous AI Agents
-            </p>
+            <h1 className="welcome-title">
+              Secure AI Agents.
+              <br />
+              Control Every Action.
+            </h1>
 
             <p className="welcome-lead">
-              AgentShield provides an independent security control plane between autonomous AI agents and the external tools, databases, and APIs they access. Monitor identities, intercept tool requests, enforce deterministic policies, detect threats, and maintain tamper-evident audit records.
+              Protect AI agents from unauthorized actions, malicious instructions and data exposure.
             </p>
 
             <div className="welcome-cta-row">
@@ -126,12 +118,14 @@ export const WelcomePage: React.FC = () => {
               return (
                 <div key={cap.title} className="welcome-pillar-card">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span className="metric-icon-box" style={{ width: 34, height: 34 }}>
+                    <span className="welcome-pillar-icon" aria-hidden="true">
                       <Icon size={17} />
                     </span>
-                    <h2 style={{ fontSize: '0.98rem', fontWeight: 700 }}>{cap.title}</h2>
+                    <h2 style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      {cap.title}
+                    </h2>
                   </div>
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                  <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', lineHeight: 1.55 }}>
                     {cap.description}
                   </p>
                 </div>
