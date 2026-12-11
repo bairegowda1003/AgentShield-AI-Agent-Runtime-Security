@@ -1,70 +1,74 @@
 /* ==========================================================================
    AgentShield Design System Tokens
-   Enterprise AI Runtime Security & Governance Platform
+   Midnight Obsidian + Platinum + Controlled Signal Accents (SOC Operations)
    ========================================================================== */
 
 :root,
 html.dark {
   color-scheme: dark;
 
-  /* Deep Navy & Graphite Surfaces */
-  --bg-main: #0b121c;
-  --bg-sidebar: #0e1724;
-  --bg-surface: #142031;
-  --bg-surface-secondary: #19283d;
-  --bg-surface-hover: #20324b;
-  --bg-elevated: #1b2b42;
-  --bg-inset: #080e16;
-  --bg-overlay: rgba(6, 11, 18, 0.8);
+  /* Midnight Obsidian & Dark Graphite Surfaces */
+  --bg-main: #090c12;
+  --bg-sidebar: #0e121b;
+  --bg-surface: #131924;
+  --bg-surface-secondary: #192130;
+  --bg-surface-hover: #202a3d;
+  --bg-elevated: #1c2434;
+  --bg-inset: #070a0f;
+  --bg-overlay: rgba(5, 8, 14, 0.82);
 
-  /* Brand & Security Accents */
-  --accent-primary: #35d6d0;
-  --accent-primary-hover: #4de4de;
-  --accent-primary-dim: rgba(53, 214, 208, 0.12);
-  --accent-primary-border: rgba(53, 214, 208, 0.34);
+  /* Restrained Signal Accents */
+  --accent-primary: #32d9ca;
+  --accent-primary-hover: #4ae6d8;
+  --accent-primary-dim: rgba(50, 217, 202, 0.12);
+  --accent-primary-border: rgba(50, 217, 202, 0.32);
 
-  --accent-secondary: #75a9ff;
-  --accent-secondary-dim: rgba(117, 169, 255, 0.12);
-  --accent-secondary-border: rgba(117, 169, 255, 0.32);
+  --accent-violet: #8b7cff;
+  --accent-violet-dim: rgba(139, 124, 255, 0.12);
+  --accent-violet-border: rgba(139, 124, 255, 0.32);
 
-  /* Typography */
-  --text-primary: #f2f6fc;
-  --text-secondary: #9bafc3;
-  --text-muted: #6c8299;
-  --text-inverse: #09131e;
+  --accent-secondary: #68a0f8;
+  --accent-secondary-dim: rgba(104, 160, 248, 0.12);
+  --accent-secondary-border: rgba(104, 160, 248, 0.32);
 
-  /* Borders */
-  --border-default: #233349;
-  --border-subtle: rgba(35, 51, 73, 0.65);
-  --border-strong: #324764;
+  /* Soft White & Cool Silver Typography */
+  --text-primary: #f3f6fa;
+  --text-secondary: #a6b2c3;
+  --text-muted: #727f94;
+  --text-inverse: #071019;
+
+  /* Subtle Metallic Grey Borders */
+  --border-default: #252e3f;
+  --border-subtle: rgba(37, 46, 63, 0.68);
+  --border-strong: #364359;
 
   /* Semantic Status */
-  --status-success: #22c55e;
-  --status-success-bg: rgba(34, 197, 94, 0.13);
-  --status-success-border: rgba(34, 197, 94, 0.32);
+  --status-success: #34d399;
+  --status-success-bg: rgba(52, 211, 153, 0.12);
+  --status-success-border: rgba(52, 211, 153, 0.32);
 
-  --status-warning: #f59e0b;
-  --status-warning-bg: rgba(245, 158, 11, 0.13);
-  --status-warning-border: rgba(245, 158, 11, 0.34);
+  --status-warning: #f5b84b;
+  --status-warning-bg: rgba(245, 184, 75, 0.12);
+  --status-warning-border: rgba(245, 184, 75, 0.34);
 
-  --status-critical: #ef4444;
-  --status-critical-bg: rgba(239, 68, 68, 0.14);
-  --status-critical-border: rgba(239, 68, 68, 0.36);
+  --status-critical: #f45d73;
+  --status-critical-bg: rgba(244, 93, 115, 0.13);
+  --status-critical-border: rgba(244, 93, 115, 0.34);
 
-  --status-info: #60a5fa;
-  --status-info-bg: rgba(96, 165, 250, 0.14);
-  --status-info-border: rgba(96, 165, 250, 0.34);
+  --status-info: #68a0f8;
+  --status-info-bg: rgba(104, 160, 248, 0.13);
+  --status-info-border: rgba(104, 160, 248, 0.32);
 
   --status-neutral: #94a3b8;
   --status-neutral-bg: rgba(148, 163, 184, 0.12);
   --status-neutral-border: rgba(148, 163, 184, 0.28);
 
   /* Shadows */
-  --shadow-xs: 0 1px 2px rgba(3, 7, 14, 0.42);
-  --shadow-sm: 0 3px 10px rgba(3, 7, 14, 0.45);
-  --shadow-md: 0 10px 28px rgba(3, 7, 14, 0.54);
-  --shadow-lg: 0 20px 46px rgba(2, 5, 10, 0.68);
-  --shadow-shield: 0 0 28px rgba(53, 214, 208, 0.15);
+  --shadow-xs: 0 1px 2px rgba(2, 4, 10, 0.45);
+  --shadow-sm: 0 4px 12px rgba(2, 4, 10, 0.48);
+  --shadow-md: 0 10px 28px rgba(2, 4, 10, 0.56);
+  --shadow-lg: 0 20px 46px rgba(2, 4, 10, 0.7);
+  --shadow-shield: 0 0 22px rgba(50, 217, 202, 0.14);
 
   /* Typography Stacks */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -76,8 +80,8 @@ html.dark {
   --topbar-height: 60px;
   --mobile-nav-height: 62px;
   --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
   --radius-full: 9999px;
 
   /* Motion */
@@ -89,32 +93,36 @@ html.dark {
 html.light {
   color-scheme: light;
 
-  --bg-main: #f2f5f9;
+  --bg-main: #f2f5fa;
   --bg-sidebar: #ffffff;
   --bg-surface: #ffffff;
-  --bg-surface-secondary: #f6f9fc;
-  --bg-surface-hover: #ebf1f7;
+  --bg-surface-secondary: #f6f9fd;
+  --bg-surface-hover: #ebf1f8;
   --bg-elevated: #ffffff;
-  --bg-inset: #eaEFF5;
-  --bg-overlay: rgba(18, 34, 56, 0.46);
+  --bg-inset: #e9eff7;
+  --bg-overlay: rgba(15, 24, 43, 0.46);
 
   --accent-primary: #087f9d;
   --accent-primary-hover: #066a84;
   --accent-primary-dim: rgba(8, 127, 157, 0.1);
   --accent-primary-border: rgba(8, 127, 157, 0.28);
 
+  --accent-violet: #6d5ce7;
+  --accent-violet-dim: rgba(109, 92, 231, 0.1);
+  --accent-violet-border: rgba(109, 92, 231, 0.28);
+
   --accent-secondary: #356bc7;
   --accent-secondary-dim: rgba(53, 107, 199, 0.1);
   --accent-secondary-border: rgba(53, 107, 199, 0.28);
 
-  --text-primary: #15273e;
-  --text-secondary: #5c6e84;
-  --text-muted: #788a9f;
+  --text-primary: #122038;
+  --text-secondary: #556680;
+  --text-muted: #74859e;
   --text-inverse: #ffffff;
 
-  --border-default: #dde5ee;
-  --border-subtle: rgba(221, 229, 238, 0.78);
-  --border-strong: #c2cfde;
+  --border-default: #dce4ef;
+  --border-subtle: rgba(220, 228, 239, 0.78);
+  --border-strong: #c0cde0;
 
   --status-success: #059669;
   --status-success-bg: rgba(5, 150, 105, 0.1);
@@ -136,9 +144,9 @@ html.light {
   --status-neutral-bg: rgba(100, 116, 139, 0.1);
   --status-neutral-border: rgba(100, 116, 139, 0.26);
 
-  --shadow-xs: 0 1px 2px rgba(21, 39, 62, 0.05);
-  --shadow-sm: 0 3px 10px rgba(21, 39, 62, 0.06);
-  --shadow-md: 0 10px 26px rgba(21, 39, 62, 0.09);
-  --shadow-lg: 0 20px 44px rgba(21, 39, 62, 0.14);
+  --shadow-xs: 0 1px 2px rgba(18, 32, 56, 0.05);
+  --shadow-sm: 0 3px 10px rgba(18, 32, 56, 0.06);
+  --shadow-md: 0 10px 26px rgba(18, 32, 56, 0.09);
+  --shadow-lg: 0 20px 44px rgba(18, 32, 56, 0.14);
   --shadow-shield: 0 0 20px rgba(8, 127, 157, 0.12);
 }

@@ -1,13 +1,13 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import {
   Activity,
   Bot,
   ChevronLeft,
   ChevronRight,
-  Compass,
   FileCheck2,
   FlaskConical,
+  HelpCircle,
   Network,
   PlugZap,
   Scale,
@@ -113,13 +113,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         aria-label="Primary workspace navigation"
       >
         <div className="sidebar-brand">
-          <NavLink to="/dashboard" className="brand-link" onClick={onCloseMobile}>
+          <Link
+            to="/welcome"
+            className="brand-link"
+            aria-label="Go to AgentShield home"
+            onClick={onCloseMobile}
+          >
             <AgentShieldLogo size={32} />
             <div className="brand-text">
               <span className="brand-name">AgentShield</span>
               <span className="brand-subtitle">AI Agent Security Platform</span>
             </div>
-          </NavLink>
+          </Link>
           <button
             type="button"
             className="sidebar-collapse-btn"
@@ -131,29 +136,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        <div className="sidebar-env-card" title={`Active mode: ${environment}`}>
-          <span className="env-dot status-dot-live" aria-hidden="true" />
-          <div className="sidebar-env-info">
-            <span className="sidebar-env-label">Active Environment</span>
-            <span className="sidebar-env-value">{environment}</span>
-          </div>
-        </div>
-
         <nav className="sidebar-nav">
           {renderGroup('Security Operations', operationsRoutes)}
           {renderGroup('Governance & Lab', governanceRoutes)}
         </nav>
 
         <div className="sidebar-footer">
-          <NavLink
-            to="/welcome"
-            onClick={onCloseMobile}
-            className="sidebar-footer-btn"
-            title={collapsed ? 'Platform Intro' : undefined}
-          >
-            <Compass size={17} />
-            <span>Platform Intro</span>
-          </NavLink>
           <button
             type="button"
             className="sidebar-footer-btn"
@@ -166,6 +154,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <Settings size={17} />
             <span>Settings</span>
           </button>
+          <NavLink
+            to="/how-it-works"
+            onClick={onCloseMobile}
+            className="sidebar-footer-btn"
+            title={collapsed ? 'Help & Workflow' : undefined}
+          >
+            <HelpCircle size={17} />
+            <span>Help</span>
+          </NavLink>
+
+          <div
+            className="sidebar-env-card"
+            style={{ margin: '4px 0 2px' }}
+            title={`Environment: ${environment} (DEVELOPMENT)`}
+          >
+            <span className="env-dot status-dot-live" aria-hidden="true" />
+            <div className="sidebar-env-info">
+              <span className="sidebar-env-label">DEVELOPMENT</span>
+              <span className="sidebar-env-value">{environment}</span>
+            </div>
+          </div>
+
           <div className="sidebar-user-card">
             <span className="user-avatar" aria-hidden="true">
               BG

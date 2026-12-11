@@ -13,7 +13,7 @@ export const AgentShieldLogo: React.FC<{ size?: number; animated?: boolean }> = 
       aria-hidden="true"
       className={animated ? 'shield-emblem-pulse' : undefined}
       style={{
-        filter: 'drop-shadow(0 0 8px rgba(53, 214, 208, 0.25))',
+        filter: 'drop-shadow(var(--logo-glow, 0 0 8px rgba(54, 228, 211, 0.25)))',
         flexShrink: 0,
       }}
     >

@@ -6,17 +6,27 @@ interface MetricCardProps {
   value: number;
   suffix?: string;
   subtitle: string;
+  trend?: string;
+  trendTone?: 'positive' | 'warning' | 'critical' | 'neutral';
   icon: LucideIcon;
-  tone?: 'default' | 'cyan' | 'success' | 'warning' | 'critical';
+  tone?: 'default' | 'cyan' | 'success' | 'warning' | 'critical' | 'violet';
   onClick?: () => void;
 }
 
 const TONE_COLOR: Record<NonNullable<MetricCardProps['tone']>, string> = {
   default: 'var(--accent-secondary)',
   cyan: 'var(--accent-primary)',
+  violet: 'var(--accent-violet)',
   success: 'var(--status-success)',
   warning: 'var(--status-warning)',
   critical: 'var(--status-critical)',
+};
+
+const TREND_COLOR: Record<NonNullable<MetricCardProps['trendTone']>, string> = {
+  positive: 'var(--status-success)',
+  warning: 'var(--status-warning)',
+  critical: 'var(--status-critical)',
+  neutral: 'var(--text-muted)',
 };
 
 export const MetricCard: React.FC<MetricCardProps> = ({
@@ -24,6 +34,8 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   value,
   suffix = '',
   subtitle,
+  trend,
+  trendTone = 'neutral',
   icon: Icon,
   tone = 'default',
   onClick,
@@ -42,7 +54,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
     }
 
     hasAnimated.current = true;
-    const duration = 520;
+    const duration = 500;
     const start = performance.now();
     let rafId = 0;
 
@@ -80,12 +92,27 @@ export const MetricCard: React.FC<MetricCardProps> = ({
       <div className="metric-top">
         <span className="metric-label">{label}</span>
         <span className="metric-icon-box" style={{ color: TONE_COLOR[tone] }}>
-          <Icon size={16} aria-hidden="true" />
+          <Icon size={15} aria-hidden="true" />
         </span>
       </div>
-      <div className="metric-value" style={{ color: tone === 'critical' && value > 0 ? 'var(--status-critical)' : 'var(--text-primary)' }}>
-        {displayValue}
-        {suffix}
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+        <div
+          className="metric-value"
+          style={{
+            color: tone === 'critical' && value > 0 ? 'var(--status-critical)' : 'var(--text-primary)',
+          }}
+        >
+          {displayValue.toLocaleString()}
+          {suffix}
+        </div>
+        {trend && (
+          <span
+            className="mono"
+            style={{ fontSize: '0.7rem', fontWeight: 600, color: TREND_COLOR[trendTone] }}
+          >
+            {trend}
+          </span>
+        )}
       </div>
       <div className="metric-foot">{subtitle}</div>
     </div>

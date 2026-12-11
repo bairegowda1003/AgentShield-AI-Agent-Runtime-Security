@@ -44,12 +44,22 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border-radius: var(--radius-sm);
   text-decoration: none;
   color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color var(--duration-fast), opacity var(--duration-fast);
 }
 
 .brand-link:hover {
   text-decoration: none;
+  background-color: var(--bg-surface-hover);
+}
+
+.brand-link:hover .brand-name {
+  color: var(--accent-primary);
 }
 
 .brand-text {
@@ -408,6 +418,14 @@
 .breadcrumb-root {
   font-weight: 600;
   color: var(--accent-primary);
+  text-decoration: none;
+  cursor: pointer;
+  transition: opacity var(--duration-fast);
+}
+
+.breadcrumb-root:hover {
+  opacity: 0.85;
+  text-decoration: underline;
 }
 
 .breadcrumb-current {

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
@@ -84,11 +84,33 @@ export const Topbar: React.FC<TopbarProps> = ({
           <Menu size={18} />
         </button>
 
-        <nav className="breadcrumb" aria-label="Workspace breadcrumb">
-          <span className="breadcrumb-root">AgentShield</span>
-          <ChevronRight size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-          <span className="breadcrumb-current">{activeRoute.label}</span>
-        </nav>
+        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, lineHeight: 1.2 }}>
+          <nav className="breadcrumb" aria-label="Workspace breadcrumb" style={{ fontSize: '0.73rem' }}>
+            <Link
+              to="/welcome"
+              className="breadcrumb-root"
+              aria-label="Go to AgentShield home"
+            >
+              AgentShield
+            </Link>
+            <ChevronRight size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+            <span style={{ color: 'var(--text-muted)', textTransform: 'capitalize' }}>
+              {activeRoute.group.toLowerCase()}
+            </span>
+          </nav>
+          <span
+            style={{
+              fontSize: '0.96rem',
+              fontWeight: 700,
+              color: 'var(--text-primary)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {activeRoute.label}
+          </span>
+        </div>
       </div>
 
       <div className="topbar-right">

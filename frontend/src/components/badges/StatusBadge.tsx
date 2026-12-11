@@ -1,5 +1,6 @@
 import React from 'react';
 import type {
+  AgentIdentityStatus,
   AgentStatus,
   DecisionType,
   SeverityLevel,
@@ -58,6 +59,13 @@ export function AgentStatusBadge({ status }: { status: AgentStatus }) {
       </StatusBadge>
     );
   }
+  if (status === 'SUSPENDED') {
+    return (
+      <StatusBadge variant="critical" dot>
+        SUSPENDED
+      </StatusBadge>
+    );
+  }
   if (status === 'PENDING_VERIFICATION') {
     return (
       <StatusBadge variant="warning" dot>
@@ -66,6 +74,28 @@ export function AgentStatusBadge({ status }: { status: AgentStatus }) {
     );
   }
   return <StatusBadge variant="neutral">INACTIVE</StatusBadge>;
+}
+
+export function IdentityStatusBadge({ status }: { status: AgentIdentityStatus }) {
+  if (status === 'VERIFIED') {
+    return (
+      <StatusBadge variant="success" dot>
+        VERIFIED (DEMO)
+      </StatusBadge>
+    );
+  }
+  if (status === 'PENDING') {
+    return (
+      <StatusBadge variant="warning" dot>
+        PENDING
+      </StatusBadge>
+    );
+  }
+  return (
+    <StatusBadge variant="critical" dot>
+      UNVERIFIED
+    </StatusBadge>
+  );
 }
 
 export function ThreatStatusBadge({ status }: { status: ThreatTriageStatus }) {

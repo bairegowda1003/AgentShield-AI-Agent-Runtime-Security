@@ -4,38 +4,51 @@
 
 AgentShield is designed as a serious enterprise AI security operations and governance platform rather than a generic admin template. Visual hierarchy prioritizes runtime mediation clarity, honest demonstration provenance, and responsive usability from `375px` mobile screens up to `1440px+` widescreen displays.
 
-## Color System (`frontend/src/styles/tokens.css`)
+## Color System (`frontend/src/styles/tokens.css` & `welcome.css`)
 
-### Dark Theme (Default)
+### Welcome Experience (Black & Metallic Chrome Scope)
+| Token | Value | Usage |
+|---|---|---|
+| `--bg-main` | `#050608` | Deep obsidian black welcome background |
+| `--bg-sidebar` | `#090C11` | Secondary welcome backdrop |
+| `--bg-surface` | `#10141B` | Feature cards & perimeter security nodes |
+| `--bg-surface-secondary` | `#171D26` | Elevated icon containers & subtle hovers |
+| `--border-default` | `#252C36` | Subtle silver-charcoal card borders |
+| Chrome / Silver | `#F5F7FA`, `#D6DCE5`, `#9AA6B5`, `#394452` | 3D metallic shield armor, crest, holographic platform & CTA |
+| White Glow | `rgba(225, 239, 255, 0.45)` | Soft spotlight & core illumination |
+
+### Application Workspaces (Default — Midnight Titanium & Electric Cyan)
 | Token | Hex | Usage |
 |---|---|---|
-| `--bg-main` | `#0B121C` | Deep obsidian navy viewport background |
-| `--bg-sidebar` | `#0E1724` | Sidebar, mobile nav bar, and sticky top navigation |
-| `--bg-surface` | `#142031` | Primary cards, tables, modals, drawers |
-| `--bg-surface-secondary` | `#19283D` | Nested items, headers, inspection blocks |
-| `--accent-primary` | `#35D6D0` | Primary cyan actions, active states, shield identity |
-| `--accent-secondary` | `#75A9FF` | Secondary electric blue accents, tool metadata |
-| `--text-primary` | `#F2F6FC` | Primary headings and body copy |
-| `--text-secondary` | `#9BAFC3` | Subtitles, metadata, descriptions |
-| `--border-default` | `#233349` | Hairline card and control dividers |
+| `--bg-main` | `#0B1020` | Midnight Titanium viewport background |
+| `--bg-sidebar` | `#10182B` | Secondary background, sidebar, mobile nav bar, and topbar |
+| `--bg-surface` | `#151F35` | Card, table, modal, and drawer surfaces |
+| `--bg-surface-secondary` | `#1C2942` | Elevated surfaces, nested items, inspection blocks |
+| `--accent-primary` | `#36E4D3` | Electric Cyan primary security actions & shield identity |
+| `--accent-violet` | `#8B7CFF` | Deep Violet secondary highlight accents |
+| `--accent-secondary` | `#5B9BFF` | Blue accent & tool metadata |
+| `--text-primary` | `#F4F7FF` | Primary headings and body copy |
+| `--text-secondary` | `#A6B4CA` | Subtitles, metadata, descriptions |
+| `--border-default` | `#293953` | Hairline card and control dividers |
 
 ### Light Theme
 | Token | Hex | Usage |
 |---|---|---|
-| `--bg-main` | `#F2F5F9` | Crisp enterprise slate background |
+| `--bg-main` | `#F2F5FA` | Crisp enterprise slate background |
 | `--bg-sidebar` | `#FFFFFF` | Sidebar and sticky topbar |
 | `--bg-surface` | `#FFFFFF` | Cards, tables, dialogs |
-| `--text-primary` | `#15273E` | Primary ink |
-| `--text-secondary` | `#5C6E84` | Secondary labels |
+| `--text-primary` | `#122038` | Primary ink |
+| `--text-secondary` | `#556680` | Secondary labels |
 | `--accent-primary` | `#087F9D` | Primary teal-cyan accent |
+| `--accent-violet` | `#6D5CE7` | Secondary violet accent |
 | `--accent-secondary` | `#356BC7` | Secondary corporate blue |
-| `--border-default` | `#DDE5EE` | Card and table borders |
+| `--border-default` | `#DCE4EF` | Card and table borders |
 
 ### Semantic Status Tokens
-- **Success / ALLOW / PASS / VALID:** Green (`#22c55e` dark / `#059669` light)
-- **Warning / REVIEW / UNKNOWN:** Amber (`#f59e0b` dark / `#d97706` light)
-- **Critical / BLOCK / FAIL / TAMPERED:** Red (`#ef4444` dark / `#dc2626` light)
-- **Informational / DEMO:** Blue (`#60a5fa` dark / `#2563eb` light)
+- **Success / ALLOW / PASS / VALID:** `#35D39A` (`#059669` light)
+- **Warning / REVIEW / UNKNOWN:** `#F5B84B` (`#D97706` light)
+- **Danger / BLOCK / FAIL / TAMPERED:** `#FF647C` (`#DC2626` light)
+- **Information / DEMO:** `#5B9BFF` (`#2563EB` light)
 
 ## Typography & Responsive Rules
 - **UI Font:** `Inter` (`14px` root scale, responsive `clamp()` headings)
