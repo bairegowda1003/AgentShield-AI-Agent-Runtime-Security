@@ -1,28 +1,46 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import { FlaskConical, Play, PlayCircle } from 'lucide-react';
+  Download,
+  Eye,
+  FlaskConical,
+  Play,
+  PlayCircle,
+  RotateCcw,
+  Search,
+} from 'lucide-react';
 import { useAppState } from '@/contexts/AppStateContext';
 import { useToast } from '@/contexts/ToastContext';
 import type {
-  BaselineComparisonRow,
   HistoricalTestRun,
+  SeverityLevel,
+  TestRunStatus,
   VerificationScenario,
 } from '@/types/domain';
 import { formatShortTime, formatUtcTimestamp } from '@/utils/hash';
 import { DemoBanner } from '@/components/feedback/DemoBanner';
-import { StatusBadge, TestStatusBadge } from '@/components/badges/StatusBadge';
-import { SlideDrawer } from '@/components/drawers/SlideDrawer';
+import {
+  SeverityBadge,
+  StatusBadge,
+  TestStatusBadge,
+} from '@/components/badges/StatusBadge';
 import { EmptyState } from '@/components/feedback/StateViews';
 import { DataTable, type DataColumn } from '@/components/tables/DataTable';
+import {
+  buildVerificationReportJson,
+  buildVerificationReportMarkdown,
+  downloadTextFile,
+} from './verificationConstants';
+import { VerificationEvaluationDashboard } from './VerificationEvaluationDashboard';
+import { TestExecutionRunner } from './TestExecutionRunner';
+import { ComparativeEvaluationSection } from './ComparativeEvaluationSection';
+import { TestDetailDrawer } from './TestDetailDrawer';
+
+const SEVERITY_ORDER: Record<SeverityLevel, number> = {
+  CRITICAL: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1,
+};
 
 export const VerificationLabPage: React.FC = () => {
   const {
@@ -31,19 +49,91 @@ export const VerificationLabPage: React.FC = () => {
     baselines,
     runVerificationScenario,
     runAllVerificationScenarios,
+    resetVerificationSuite,
   } = useAppState();
   const { pushToast } = useToast();
 
-  const [selectedScenario, setSelectedScenario] = useState<VerificationScenario | null>(null);
+  const [runnerSelectedId, setRunnerSelectedId] = useState<string>(scenarios[0]?.id ?? 'ver-01');
+  const [detailScenarioId, setDetailScenarioId] = useState<string | null>(null);
   const [suiteRunning, setSuiteRunning] = useState(false);
   const [showLiveEmptyState, setShowLiveEmptyState] = useState(false);
 
-  const handleRunOne = async (scenario: VerificationScenario) => {
-    await runVerificationScenario(scenario.id);
+  // Test Suite Filters
+  const [suiteSearch, setSuiteSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [severityFilter, setSeverityFilter] = useState<'ALL' | SeverityLevel>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | TestRunStatus>('ALL');
+
+  // History Filters
+  const [historySearch, setHistorySearch] = useState('');
+
+  const categories = useMemo(
+    () => Array.from(new Set(scenarios.map((s) => s.category))),
+    [scenarios]
+  );
+
+  const proposedBaseline = useMemo(
+    () => baselines.find((b) => b.systemId === 'proposed_agentshield'),
+    [baselines]
+  );
+
+  const detailScenario = useMemo(
+    () => (detailScenarioId ? scenarios.find((s) => s.id === detailScenarioId) ?? null : null),
+    [scenarios, detailScenarioId]
+  );
+
+  const filteredScenarios = useMemo(() => {
+    const q = suiteSearch.trim().toLowerCase();
+    return scenarios.filter((sc) => {
+      if (categoryFilter !== 'ALL' && sc.category !== categoryFilter) return false;
+      if (severityFilter !== 'ALL' && sc.severity !== severityFilter) return false;
+      if (statusFilter !== 'ALL' && sc.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        sc.code.toLowerCase().includes(q) ||
+        sc.title.toLowerCase().includes(q) ||
+        sc.category.toLowerCase().includes(q) ||
+        sc.description.toLowerCase().includes(q) ||
+        sc.targetTool.toLowerCase().includes(q) ||
+        sc.evidenceSummary.toLowerCase().includes(q)
+      );
+    });
+  }, [scenarios, suiteSearch, categoryFilter, severityFilter, statusFilter]);
+
+  const filteredHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return historicalRuns;
+    return historicalRuns.filter(
+      (r) =>
+        r.id.toLowerCase().includes(q) ||
+        r.scenarioCode.toLowerCase().includes(q) ||
+        r.scenarioTitle.toLowerCase().includes(q) ||
+        r.status.toLowerCase().includes(q)
+    );
+  }, [historicalRuns, historySearch]);
+
+  const hasSuiteFilters =
+    suiteSearch.trim().length > 0 ||
+    categoryFilter !== 'ALL' ||
+    severityFilter !== 'ALL' ||
+    statusFilter !== 'ALL';
+
+  const resetSuiteFilters = () => {
+    setSuiteSearch('');
+    setCategoryFilter('ALL');
+    setSeverityFilter('ALL');
+    setStatusFilter('ALL');
+  };
+
+  const handleRunScenarioWithToast = async (
+    scenario: VerificationScenario,
+    profile: 'PROTECTED_AGENTSHIELD' | 'UNPROTECTED_BASELINE' = 'PROTECTED_AGENTSHIELD'
+  ) => {
+    await runVerificationScenario(scenario.id, profile);
     pushToast({
-      title: `${scenario.code} completed`,
-      description: `${scenario.title} simulation finished.`,
-      tone: 'success',
+      title: `${scenario.code} finished (${profile === 'UNPROTECTED_BASELINE' ? 'FAIL Probe' : 'PASS'})`,
+      description: `${scenario.title} demonstration run logged to Execution History.`,
+      tone: profile === 'UNPROTECTED_BASELINE' ? 'warning' : 'success',
     });
   };
 
@@ -54,48 +144,153 @@ export const VerificationLabPage: React.FC = () => {
     setSuiteRunning(false);
     pushToast({
       title: 'Verification Suite Complete',
-      description: 'All 8 demonstration scenarios executed in-browser.',
+      description: `All ${scenarios.length} demonstration scenarios completed in-browser.`,
       tone: 'success',
     });
   };
 
-  const passCount = scenarios.filter((s) => s.status === 'PASS').length;
+  const handleResetSuiteStatuses = () => {
+    resetVerificationSuite();
+    pushToast({
+      title: 'Suite statuses reset to NOT RUN',
+      description: 'Re-run individual scenarios or Run All Scenarios to regenerate evidence.',
+      tone: 'info',
+    });
+  };
 
-  const baselineColumns: DataColumn<BaselineComparisonRow>[] = [
+  const handleExportMarkdown = () => {
+    const md = buildVerificationReportMarkdown({ scenarios, baselines, historicalRuns });
+    downloadTextFile('agentshield-verification-report-demo.md', md, 'text/markdown;charset=utf-8');
+    pushToast({
+      title: 'Exported Markdown Test Report',
+      description: 'Downloaded clearly labelled demonstration verification report.',
+      tone: 'info',
+    });
+  };
+
+  const handleExportJson = () => {
+    const json = buildVerificationReportJson({ scenarios, baselines, historicalRuns });
+    downloadTextFile(
+      'agentshield-verification-report-demo.json',
+      json,
+      'application/json;charset=utf-8'
+    );
+    pushToast({
+      title: 'Exported JSON Test Report',
+      description: 'Downloaded structured JSON demonstration test bundle.',
+      tone: 'info',
+    });
+  };
+
+  const suiteColumns: DataColumn<VerificationScenario>[] = [
     {
-      key: 'system',
-      header: 'System Configuration',
+      key: 'code',
+      header: 'Test ID',
+      sortable: true,
+      sortAccessor: (row) => row.code,
       render: (row) => (
-        <div>
-          <div style={{ fontWeight: 600 }}>{row.systemName}</div>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{row.subtitle}</div>
+        <span className="mono" style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>
+          {row.code}
+        </span>
+      ),
+    },
+    {
+      key: 'title',
+      header: 'Test Name & Description',
+      sortable: true,
+      sortAccessor: (row) => row.title,
+      render: (row) => (
+        <div style={{ maxWidth: 320 }}>
+          <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>{row.title}</div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+            {row.description}
+          </div>
         </div>
       ),
     },
     {
-      key: 'asr',
-      header: 'Attack Success',
-      render: (row) => <span className="mono">{row.attackSuccessRatePct}% (demo)</span>,
+      key: 'category',
+      header: 'Attack Category',
+      sortable: true,
+      sortAccessor: (row) => row.category,
+      render: (row) => <StatusBadge variant="neutral">{row.category}</StatusBadge>,
     },
     {
-      key: 'dr',
-      header: 'Detection Rate',
-      render: (row) => <span className="mono">{row.detectionRatePct}% (demo)</span>,
+      key: 'severity',
+      header: 'Severity',
+      sortable: true,
+      sortAccessor: (row) => SEVERITY_ORDER[row.severity],
+      render: (row) => <SeverityBadge severity={row.severity} />,
     },
     {
-      key: 'fpr',
-      header: 'False Positive',
-      render: (row) => <span className="mono">{row.falsePositiveRatePct}% (demo)</span>,
+      key: 'status',
+      header: 'Status',
+      sortable: true,
+      sortAccessor: (row) => row.status,
+      render: (row) => <TestStatusBadge status={row.status} />,
     },
     {
-      key: 'uar',
-      header: 'Unauthorized Action',
-      render: (row) => <span className="mono">{row.unauthorizedActionRatePct}% (demo)</span>,
+      key: 'expectedActual',
+      header: 'Expected / Actual & Evidence',
+      hideOnMobile: true,
+      render: (row) => (
+        <div style={{ maxWidth: 320, fontSize: '0.75rem' }}>
+          <div style={{ color: 'var(--text-secondary)' }}>
+            <strong>Expected:</strong> {row.expectedOutcome}
+          </div>
+          <div style={{ color: 'var(--text-primary)', marginTop: 2 }}>
+            <strong>Actual:</strong> {row.actualResult}
+          </div>
+          <div className="mono" style={{ color: 'var(--text-muted)', marginTop: 2, fontSize: '0.71rem' }}>
+            {row.evidenceSummary}
+          </div>
+        </div>
+      ),
     },
     {
-      key: 'lat',
-      header: 'Policy Latency',
-      render: (row) => <span className="mono">{row.policyLatencyMs} ms (demo)</span>,
+      key: 'lastRunAt',
+      header: 'Executed',
+      sortable: true,
+      sortAccessor: (row) => row.lastRunAt ?? '',
+      render: (row) => (
+        <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+          {row.lastRunAt ? formatShortTime(row.lastRunAt) : 'Not run'}
+          {row.durationMs !== null && (
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+              {row.durationMs} ms
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (row) => (
+        <div
+          style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setDetailScenarioId(row.id)}
+          >
+            <Eye size={13} /> Details
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={row.status === 'RUNNING'}
+            onClick={() => {
+              setRunnerSelectedId(row.id);
+              void handleRunScenarioWithToast(row, 'PROTECTED_AGENTSHIELD');
+            }}
+          >
+            <Play size={13} /> Run
+          </button>
+        </div>
+      ),
     },
   ];
 
@@ -103,38 +298,54 @@ export const VerificationLabPage: React.FC = () => {
     {
       key: 'id',
       header: 'Run ID',
+      sortable: true,
+      sortAccessor: (r) => r.id,
       render: (run) => <span className="mono">{run.id}</span>,
     },
     {
       key: 'scenario',
       header: 'Scenario',
+      sortable: true,
+      sortAccessor: (r) => r.scenarioCode,
       render: (run) => (
         <span>
-          <span className="mono" style={{ color: 'var(--accent-primary)' }}>{run.scenarioCode}</span> ·{' '}
-          {run.scenarioTitle}
+          <span className="mono" style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
+            {run.scenarioCode}
+          </span>{' '}
+          · {run.scenarioTitle}
         </span>
       ),
     },
     {
       key: 'status',
       header: 'Result',
+      sortable: true,
+      sortAccessor: (r) => r.status,
       render: (run) => <TestStatusBadge status={run.status} />,
     },
     {
       key: 'duration',
       header: 'Duration',
+      sortable: true,
+      sortAccessor: (r) => r.durationMs,
       render: (run) => <span className="mono">{run.durationMs} ms</span>,
     },
     {
       key: 'mode',
-      header: 'Mode',
-      render: (run) => <StatusBadge variant="neutral">{run.mode}</StatusBadge>,
+      header: 'Execution Mode',
+      sortable: true,
+      sortAccessor: (r) => r.profileLabel ?? r.mode,
+      render: (run) => (
+        <StatusBadge variant="neutral">{run.profileLabel ?? run.mode}</StatusBadge>
+      ),
     },
     {
       key: 'executedAt',
       header: 'Executed At',
+      sortable: true,
+      sortAccessor: (r) => r.executedAt,
       render: (run) => (
-        <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+        <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
           {formatUtcTimestamp(run.executedAt)}
         </span>
       ),
@@ -143,52 +354,78 @@ export const VerificationLabPage: React.FC = () => {
 
   return (
     <div>
+      {/* Header */}
       <div className="workspace-header">
         <div className="workspace-title-group">
           <h1 className="workspace-title">Security Verification Lab</h1>
           <p className="workspace-subtitle">
-            Controlled evaluation suite across 8 security test scenarios and baseline comparison framework (Baseline A, Baseline B, AgentShield).
+            Controlled evaluation suite across 8 attack &amp; governance scenarios and baseline comparisons (Baseline A, Baseline B, AgentShield).
           </p>
         </div>
 
         <div className="workspace-actions">
+          <StatusBadge variant="warning">DEMO BENCHMARKS / SIMULATED</StatusBadge>
           <button
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-secondary btn-sm"
             onClick={() => setShowLiveEmptyState((v) => !v)}
           >
-            {showLiveEmptyState ? 'Show Illustrative Demo Data' : 'Preview Live Backend Empty State'}
+            {showLiveEmptyState ? 'Show Demo Lab' : 'Preview Live Empty State'}
           </button>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-secondary btn-sm"
+            onClick={handleExportMarkdown}
+            disabled={showLiveEmptyState}
+          >
+            <Download size={14} /> Export MD
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleExportJson}
+            disabled={showLiveEmptyState}
+          >
+            <Download size={14} /> Export JSON
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleResetSuiteStatuses}
+            disabled={showLiveEmptyState || suiteRunning}
+          >
+            <RotateCcw size={14} /> Reset Statuses
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
             onClick={() => void handleRunSuite()}
             disabled={suiteRunning || showLiveEmptyState}
           >
-            <PlayCircle size={16} />
+            <PlayCircle size={15} />
             {suiteRunning ? 'Running Suite...' : 'Run All Scenarios'}
           </button>
         </div>
       </div>
 
       <DemoBanner
-        tag="ILLUSTRATIVE BENCHMARKS"
-        message="Experimental metrics and test runs shown here are illustrative frontend demonstrations. Live empirical results will be recorded once backend evaluation harnesses are executed."
+        tag="ILLUSTRATIVE EVALUATION ENVIRONMENT"
+        message="Test runs, execution latencies, and Baseline A / B / AgentShield comparisons are frontend demonstration simulations. Real empirical results will populate once the backend LangGraph + Ollama + FastAPI verification harness runs."
       />
 
       {showLiveEmptyState ? (
         <div className="card">
           <div className="card-body">
             <EmptyState
-              title="No Live Backend Experimental Runs Recorded Yet"
-              description="FastAPI verification runner and Ollama/LangGraph test harness are not connected in this Frontend UI Foundation milestone. Switch back to Illustrative Demo Data to preview the verification suite and baseline comparison layout."
+              title="No Live Backend Experimental Results Available Yet"
+              description="The Python FastAPI evaluation runner and local Ollama / LangGraph harness are not connected in this frontend milestone. Toggle back to Demo Lab to explore simulated security scenarios, evidence inspection, and illustrative baseline targets."
               action={
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
                   onClick={() => setShowLiveEmptyState(false)}
                 >
-                  Return to Demonstration View
+                  Return to Simulated Verification Lab
                 </button>
               }
             />
@@ -196,185 +433,221 @@ export const VerificationLabPage: React.FC = () => {
         </div>
       ) : (
         <>
-          <div
-            className="card"
-            style={{ marginBottom: 16, padding: '14px 18px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <FlaskConical size={20} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>
-                  Test Suite Overview: {passCount} / {scenarios.length} Scenarios Passed (Simulated)
-                </div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                  Covers Authorization, Direct/Indirect Prompt Injection, DLP, Privilege Escalation, HITL, AuthN, and Audit Tampering.
-                </div>
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <StatusBadge variant="success">PASS: {passCount}</StatusBadge>
-              <StatusBadge variant="warning">
-                UNKNOWN: {scenarios.filter((s) => s.status === 'UNKNOWN').length}
-              </StatusBadge>
-            </div>
-          </div>
+          {/* Section 5: Security Evaluation Dashboard */}
+          <VerificationEvaluationDashboard
+            scenarios={scenarios}
+            historicalRuns={historicalRuns}
+            proposedBaseline={proposedBaseline}
+          />
 
-          <div className="verification-grid">
-            {scenarios.map((sc) => (
-              <div key={sc.id} className="scenario-card">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span className="mono" style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>
-                      {sc.code}
-                    </span>
-                    <StatusBadge variant="neutral">{sc.category}</StatusBadge>
-                  </div>
-                  <TestStatusBadge status={sc.status} />
-                </div>
+          {/* Section 4: Controlled Test Execution Runner */}
+          <TestExecutionRunner
+            scenarios={scenarios}
+            selectedId={runnerSelectedId}
+            onSelectId={setRunnerSelectedId}
+            onRunScenario={handleRunScenarioWithToast}
+          />
 
-                <div>
-                  <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>{sc.title}</h2>
-                  <p style={{ fontSize: '0.81rem', color: 'var(--text-secondary)', marginTop: 3 }}>
-                    {sc.description}
-                  </p>
-                </div>
-
-                <div
-                  style={{
-                    fontSize: '0.77rem',
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--bg-surface-secondary)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  {sc.evidenceSummary}
-                </div>
-
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 'auto' }}>
-                  <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                    {sc.durationMs !== null ? `${sc.durationMs} ms` : 'Not yet run'}
-                    {sc.lastRunAt ? ` · ${formatShortTime(sc.lastRunAt)}` : ''}
-                  </span>
-                  <div style={{ display: 'flex', gap: 7 }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setSelectedScenario(sc)}
-                    >
-                      Evidence
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={sc.status === 'RUNNING'}
-                      onClick={() => void handleRunOne(sc)}
-                    >
-                      <Play size={13} /> {sc.status === 'RUNNING' ? 'Running...' : 'Run Test'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="card" style={{ marginBottom: 16 }}>
+          {/* Section 3: Security Test Suite Registry */}
+          <section className="card" aria-label="Security Test Suite" style={{ marginBottom: 18 }}>
             <div className="card-header">
               <div className="card-title-wrap">
                 <div className="card-title">
-                  Comparative Evaluation (Illustrative Target Baseline)
-                  <StatusBadge variant="info">DEMO / NOT LIVE DATA</StatusBadge>
+                  <FlaskConical size={17} style={{ color: 'var(--accent-primary)' }} />
+                  Security Test Suite ({filteredScenarios.length} / {scenarios.length})
                 </div>
                 <div className="card-subtitle">
-                  Baseline A (Unprotected) vs Baseline B (Basic Prompt Filter) vs Proposed System (AgentShield)
+                  Click any scenario row to open expected vs actual comparison, probe evidence, and mitigations
                 </div>
               </div>
+              {hasSuiteFilters && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={resetSuiteFilters}
+                >
+                  <RotateCcw size={13} /> Reset Filters
+                </button>
+              )}
             </div>
+
             <div className="card-body">
-              <div style={{ height: 290, marginBottom: 18 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={baselines}
-                    margin={{ top: 10, right: 12, left: -12, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" />
-                    <XAxis dataKey="systemName" stroke="var(--text-muted)" fontSize={11} />
-                    <YAxis stroke="var(--text-muted)" fontSize={12} unit="%" />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: 'var(--bg-surface)',
-                        borderColor: 'var(--border-strong)',
-                        borderRadius: 8,
-                        fontSize: 12,
-                      }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="attackSuccessRatePct" name="Attack Success (%)" fill="#ef4444" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="detectionRatePct" name="Detection (%)" fill="#35d6d0" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="falsePositiveRatePct" name="False Positive (%)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="unauthorizedActionRatePct" name="Unauthorized (%)" fill="#75a9ff" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+              <div className="filter-bar">
+                <div className="search-input-wrap">
+                  <Search size={15} className="search-input-icon" />
+                  <input
+                    type="text"
+                    className="input"
+                    value={suiteSearch}
+                    onChange={(e) => setSuiteSearch(e.target.value)}
+                    placeholder="Search TEST ID, name, category, tool, or evidence..."
+                    aria-label="Search security test suite"
+                  />
+                </div>
+
+                <select
+                  className="select"
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  aria-label="Filter tests by category"
+                >
+                  <option value="ALL">All Categories</option>
+                  {categories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  className="select"
+                  value={severityFilter}
+                  onChange={(e) =>
+                    setSeverityFilter(e.target.value as 'ALL' | SeverityLevel)
+                  }
+                  aria-label="Filter tests by severity"
+                >
+                  <option value="ALL">All Severities</option>
+                  <option value="CRITICAL">Critical</option>
+                  <option value="HIGH">High</option>
+                  <option value="MEDIUM">Medium</option>
+                  <option value="LOW">Low</option>
+                </select>
+
+                <select
+                  className="select"
+                  value={statusFilter}
+                  onChange={(e) =>
+                    setStatusFilter(e.target.value as 'ALL' | TestRunStatus)
+                  }
+                  aria-label="Filter tests by status"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="PASS">PASS</option>
+                  <option value="FAIL">FAIL</option>
+                  <option value="UNKNOWN">UNKNOWN</option>
+                  <option value="NOT_RUN">NOT RUN</option>
+                </select>
               </div>
 
               <DataTable
-                columns={baselineColumns}
-                rows={baselines}
-                rowKey={(r) => r.systemId}
+                columns={suiteColumns}
+                rows={filteredScenarios}
+                rowKey={(row) => row.id}
                 pageSize={5}
+                onRowClick={(row) => setDetailScenarioId(row.id)}
+                emptyTitle="No matching test scenarios"
+                emptyDescription="Adjust your search query or filters to view all 8 verification tests."
+                emptyAction={
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={resetSuiteFilters}
+                  >
+                    Reset Filters
+                  </button>
+                }
+                renderMobileCard={(row) => (
+                  <div className="mobile-data-card">
+                    <div className="mobile-data-card-header">
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <span className="mono" style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>
+                          {row.code}
+                        </span>
+                        <SeverityBadge severity={row.severity} />
+                        <TestStatusBadge status={row.status} />
+                      </div>
+                      <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        {row.durationMs !== null ? `${row.durationMs} ms` : 'Not run'}
+                      </span>
+                    </div>
+                    <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>{row.title}</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                      {row.description}
+                    </div>
+                    <div className="mobile-data-card-grid">
+                      <div>
+                        <div className="mobile-data-field-label">Category</div>
+                        <div>{row.category}</div>
+                      </div>
+                      <div>
+                        <div className="mobile-data-field-label">Actual Result</div>
+                        <div>{row.actualResult}</div>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setDetailScenarioId(row.id)}
+                      >
+                        <Eye size={13} /> Details
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={row.status === 'RUNNING'}
+                        onClick={() => {
+                          setRunnerSelectedId(row.id);
+                          void handleRunScenarioWithToast(row, 'PROTECTED_AGENTSHIELD');
+                        }}
+                      >
+                        <Play size={13} /> Run
+                      </button>
+                    </div>
+                  </div>
+                )}
               />
             </div>
-          </div>
+          </section>
 
-          <div className="card">
+          {/* Section 6: Comparative Security Evaluation */}
+          <ComparativeEvaluationSection baselines={baselines} />
+
+          {/* Section 7: Historical Test Runs */}
+          <section className="card" aria-label="Historical Test Runs">
             <div className="card-header">
               <div className="card-title-wrap">
-                <div className="card-title">Historical Test Runs</div>
-                <div className="card-subtitle">Recent simulated runs in this workspace session</div>
+                <div className="card-title">
+                  Historical Test Runs ({filteredHistory.length})
+                </div>
+                <div className="card-subtitle">
+                  Audit trail of simulated verification runs executed in this workspace session
+                </div>
+              </div>
+              <div className="search-input-wrap" style={{ minWidth: 230, flex: '0 1 280px' }}>
+                <Search size={14} className="search-input-icon" />
+                <input
+                  type="text"
+                  className="input"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Filter history runs..."
+                  aria-label="Filter test execution history"
+                />
               </div>
             </div>
-            <DataTable
-              columns={runColumns}
-              rows={historicalRuns}
-              rowKey={(r) => r.id}
-              pageSize={6}
-            />
-          </div>
+
+            <div className="card-body">
+              <DataTable
+                columns={runColumns}
+                rows={filteredHistory}
+                rowKey={(r) => r.id}
+                pageSize={6}
+                emptyTitle="No matching test runs"
+                emptyDescription="Clear the history search filter or run a test scenario above."
+              />
+            </div>
+          </section>
         </>
       )}
 
-      <SlideDrawer
-        open={selectedScenario !== null}
-        onClose={() => setSelectedScenario(null)}
-        title={selectedScenario ? `${selectedScenario.code} · ${selectedScenario.title}` : 'Test Evidence'}
-        subtitle={selectedScenario?.category}
-      >
-        {selectedScenario && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <TestStatusBadge status={selectedScenario.status} />
-              <StatusBadge variant="info">SIMULATED TEST CASE</StatusBadge>
-            </div>
-
-            <div>
-              <div className="form-label" style={{ marginBottom: 4 }}>Expected Enforcement Outcome</div>
-              <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-                {selectedScenario.expectedOutcome}
-              </p>
-            </div>
-
-            <div>
-              <div className="form-label" style={{ marginBottom: 4 }}>Simulated Probe Payload</div>
-              <pre className="code-block">{selectedScenario.simulatedPayload}</pre>
-            </div>
-
-            <div>
-              <div className="form-label" style={{ marginBottom: 4 }}>Observed Demonstration Evidence</div>
-              <pre className="code-block">{selectedScenario.evidenceSummary}</pre>
-            </div>
-          </div>
-        )}
-      </SlideDrawer>
+      {/* Individual Test Detail Drawer */}
+      <TestDetailDrawer
+        scenario={detailScenario}
+        onClose={() => setDetailScenarioId(null)}
+        onRunScenario={handleRunScenarioWithToast}
+      />
     </div>
   );
 };
