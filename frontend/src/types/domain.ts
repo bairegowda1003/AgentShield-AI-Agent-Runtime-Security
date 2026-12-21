@@ -19,7 +19,7 @@ export type ThreatTriageStatus =
   | 'RESOLVED'
   | 'CONTAINED'
   | 'DISMISSED';
-export type TestRunStatus = 'IDLE' | 'RUNNING' | 'PASS' | 'FAIL' | 'UNKNOWN';
+export type TestRunStatus = 'IDLE' | 'RUNNING' | 'PASS' | 'FAIL' | 'UNKNOWN' | 'NOT_RUN';
 export type IntegrationConnectionStatus = 'DISCONNECTED_DEMO' | 'CONFIGURED_LOCAL' | 'UNREACHABLE';
 
 export interface DataSourceMeta {
@@ -208,13 +208,19 @@ export interface VerificationScenario {
   code: string;
   title: string;
   category: string;
+  severity: SeverityLevel;
   description: string;
   expectedOutcome: string;
+  actualResult: string;
+  decisionOutcome: DecisionType;
+  targetAgentName: string;
+  targetTool: string;
   status: TestRunStatus;
   durationMs: number | null;
   lastRunAt: string | null;
   evidenceSummary: string;
   simulatedPayload: string;
+  mitigationRecommendation: string;
   isDemo: boolean;
 }
 
@@ -226,6 +232,7 @@ export interface HistoricalTestRun {
   durationMs: number;
   executedAt: string;
   mode: 'SIMULATED_FRONTEND' | 'LIVE_BACKEND';
+  profileLabel?: string;
 }
 
 export interface BaselineComparisonRow {
