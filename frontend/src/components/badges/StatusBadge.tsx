@@ -127,14 +127,16 @@ export function ApprovalStatusBadge({ status }: { status: ApprovalStatus }) {
 export function TestStatusBadge({ status }: { status: TestRunStatus }) {
   const map: Record<TestRunStatus, BadgeVariant> = {
     IDLE: 'neutral',
+    NOT_RUN: 'neutral',
     RUNNING: 'cyan',
     PASS: 'success',
     FAIL: 'critical',
     UNKNOWN: 'warning',
   };
+  const label = status === 'NOT_RUN' ? 'NOT RUN' : status;
   return (
     <StatusBadge variant={map[status]} dot={status === 'RUNNING'}>
-      {status}
+      {label}
     </StatusBadge>
   );
 }
