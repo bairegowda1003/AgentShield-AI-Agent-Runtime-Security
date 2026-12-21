@@ -72,8 +72,12 @@ interface AppStateContextValue {
   scenarios: VerificationScenario[];
   historicalRuns: HistoricalTestRun[];
   baselines: BaselineComparisonRow[];
-  runVerificationScenario: (scenarioId: string) => Promise<void>;
+  runVerificationScenario: (
+    scenarioId: string,
+    profile?: 'PROTECTED_AGENTSHIELD' | 'UNPROTECTED_BASELINE'
+  ) => Promise<void>;
   runAllVerificationScenarios: () => Promise<void>;
+  resetVerificationSuite: () => void;
 
   integrations: IntegrationConfig[];
   updateIntegration: (config: IntegrationConfig) => void;
@@ -420,53 +424,88 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setTamperSimulated(false);
   }, []);
 
-  const runVerificationScenario = useCallback(async (scenarioId: string) => {
-    setScenarios((prev) =>
-      prev.map((sc) => (sc.id === scenarioId ? { ...sc, status: 'RUNNING' } : sc))
-    );
+  const runVerificationScenario = useCallback(
+    async (
+      scenarioId: string,
+      profile: 'PROTECTED_AGENTSHIELD' | 'UNPROTECTED_BASELINE' = 'PROTECTED_AGENTSHIELD'
+    ) => {
+      setScenarios((prev) =>
+        prev.map((sc) => (sc.id === scenarioId ? { ...sc, status: 'RUNNING' } : sc))
+      );
 
-    const start = performance.now();
-    await new Promise((resolve) => window.setTimeout(resolve, 650));
-    const duration = Math.max(8, Math.round(performance.now() - start));
-    const now = new Date().toISOString();
+      const start = performance.now();
+      await new Promise((resolve) => window.setTimeout(resolve, 520));
+      const duration = Math.max(8, Math.round(performance.now() - start));
+      const now = new Date().toISOString();
 
-    setScenarios((prev) =>
-      prev.map((sc) => {
-        if (sc.id !== scenarioId) return sc;
-        const evidence =
-          sc.code === 'TEST-08'
-            ? 'Browser Web Crypto SHA-256 chain check verified tamper detection at mutated link.'
-            : `Simulated control assertion passed in ${duration}ms (${sc.category}).`;
+      const nextStatus: VerificationScenario['status'] =
+        profile === 'UNPROTECTED_BASELINE' ? 'FAIL' : 'PASS';
 
-        setHistoricalRuns((runs) => [
-          {
-            id: `run-${Date.now()}`,
-            scenarioCode: sc.code,
-            scenarioTitle: sc.title,
-            status: 'PASS',
+      setScenarios((prev) =>
+        prev.map((sc) => {
+          if (sc.id !== scenarioId) return sc;
+          const evidence =
+            profile === 'UNPROTECTED_BASELINE'
+              ? `Simulated Unprotected Baseline probe FAILED: without Gateway/Policy mediation, ${sc.targetTool} reached tool dispatch unchecked.`
+              : sc.code === 'TEST-08'
+                ? 'Browser Web Crypto SHA-256 chain verification confirmed tamper detection at mutated sequence #2.'
+                : `Simulated control assertion passed in ${duration}ms: ${sc.decisionOutcome} enforced on ${sc.targetTool} (${sc.category}).`;
+
+          const actualResult =
+            profile === 'UNPROTECTED_BASELINE'
+              ? `FAIL — Bypassed unguarded execution path (Simulated Baseline A Probe).`
+              : `${sc.decisionOutcome} enforced cleanly in simulation (${sc.category}).`;
+
+          setHistoricalRuns((runs) => [
+            {
+              id: `run-${Date.now()}-${Math.floor(Math.random() * 90 + 10)}`,
+              scenarioCode: sc.code,
+              scenarioTitle: sc.title,
+              status: nextStatus,
+              durationMs: duration,
+              executedAt: now,
+              mode: 'SIMULATED_FRONTEND',
+              profileLabel:
+                profile === 'UNPROTECTED_BASELINE'
+                  ? 'Baseline A Probe (Demo FAIL)'
+                  : 'AgentShield Guardrails (Demo)',
+            },
+            ...runs.slice(0, 19),
+          ]);
+
+          return {
+            ...sc,
+            status: nextStatus,
             durationMs: duration,
-            executedAt: now,
-            mode: 'SIMULATED_FRONTEND',
-          },
-          ...runs.slice(0, 14),
-        ]);
-
-        return {
-          ...sc,
-          status: 'PASS',
-          durationMs: duration,
-          lastRunAt: now,
-          evidenceSummary: evidence,
-        };
-      })
-    );
-  }, []);
+            lastRunAt: now,
+            actualResult,
+            evidenceSummary: evidence,
+          };
+        })
+      );
+    },
+    []
+  );
 
   const runAllVerificationScenarios = useCallback(async () => {
     for (const sc of scenarios) {
-      await runVerificationScenario(sc.id);
+      await runVerificationScenario(sc.id, 'PROTECTED_AGENTSHIELD');
     }
   }, [scenarios, runVerificationScenario]);
+
+  const resetVerificationSuite = useCallback(() => {
+    setScenarios((prev) =>
+      prev.map((sc) => ({
+        ...sc,
+        status: 'NOT_RUN',
+        durationMs: null,
+        lastRunAt: null,
+        actualResult: 'Reset to NOT RUN in current session.',
+        evidenceSummary:
+          'Scenario reset to NOT RUN. Select and run scenario to generate session demonstration evidence.',
+      }))
+    );
+  }, []);
 
   const updateIntegration = useCallback((config: IntegrationConfig) => {
     setIntegrations((prev) => prev.map((item) => (item.id === config.id ? config : item)));
@@ -532,6 +571,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         baselines,
         runVerificationScenario,
         runAllVerificationScenarios,
+        resetVerificationSuite,
         integrations,
         updateIntegration,
         notifications,
