@@ -232,6 +232,7 @@ export interface HistoricalTestRun {
   durationMs: number;
   executedAt: string;
   mode: 'SIMULATED_FRONTEND' | 'LIVE_BACKEND';
+  origin: 'SEEDED_DEMO' | 'BROWSER_SESSION';
   profileLabel?: string;
 }
 

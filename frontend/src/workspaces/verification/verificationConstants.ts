@@ -93,10 +93,10 @@ export function buildVerificationReportMarkdown(params: {
     );
   }
 
-  lines.push('', '## Recent Session Execution Runs', '');
+  lines.push('', '## Historical Test Runs (Seeded Demo & Browser Session)', '');
   for (const r of params.historicalRuns.slice(0, 10)) {
     lines.push(
-      `- \`${r.id}\` · ${r.scenarioCode} (${r.scenarioTitle}) -> **${r.status}** in ${r.durationMs} ms [${r.mode}] at ${r.executedAt}`
+      `- \`${r.id}\` · ${r.scenarioCode} (${r.scenarioTitle}) -> **${r.status}** in ${r.durationMs} ms [${r.origin} / ${r.mode}] at ${r.executedAt}`
     );
   }
 
