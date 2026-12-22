@@ -1,6 +1,6 @@
 # Development Status
 
-**Milestone:** Security Verification Lab (`/verification`), Approval & Audit Center (`/governance`), Agent Architecture (`/architecture`), Threat Detection Studio (`/threats`), Policy Enforcement Studio (`/policies`), Agent Identity Studio (`/agents`) & Security Command Center  
+**Milestone:** Complete Frontend UI Foundation (All 8 Workspaces + Welcome Page)  
 **Last Updated:** December 2026
 
 ## Completed in This Milestone
@@ -62,7 +62,13 @@
   - Searchable, filterable (category, severity, status: `PASS` / `FAIL` / `UNKNOWN` / `NOT RUN`), sortable, and paginated Security Test Suite (`DataTable` + mobile cards) covering Direct/Indirect Prompt Injection, Unauthorized Tool Invocation, Sensitive Information Exposure, Privilege Escalation, Invalid Agent Identity, High-Risk Action Without Human Approval, and Audit Log Tampering
   - Comparative Security Evaluation section with rates & latency charts + comparison table across **Baseline A – Unprotected AI Agent**, **Baseline B – Basic Prompt Filtering**, and **Proposed – AgentShield** (explicitly labeled as simulated example values)
   - Slide-over `TestDetailDrawer` comparing Expected vs Actual behavior with probe payload & mitigation guidance, Historical Test Runs explorer, **Preview Live Empty State** toggle, **Reset Statuses**, and downloadable Markdown/JSON test reports
-- [x] Workspace 08 (`/integrations`) operational with demonstration fixtures
+- [x] **Workspace 08 – Integrations & Environment (`/integrations`):**
+  - Modularized across `IntegrationsPage.tsx`, `EnvironmentConfigSection.tsx`, `DiagnosticsAndChecklistSection.tsx`, `IntegrationDependencyGraph.tsx`, `IntegrationDetailDrawer.tsx`, `IntegrationConfigModal.tsx`, and `integrationsConstants.ts`
+  - Workspace Overview displaying `DEMO MODE` indicator, active deployment profile (`Development` / `Staging` / `Production`), last config validation timestamp, **Reset Demo State**, **Run All Health Checks**, and 5 KPI cards (*Configured*, *Healthy / Demo Ready*, *Attention Required*, *Env Vars Ready*, *Checklist Passed*)
+  - 12 grouped Integration Management cards across all 6 infrastructure categories (**A. AI Model Providers**: Ollama, Hosted AI Provider; **B. Agent Orchestration**: LangGraph Runtime; **C. Backend API**: FastAPI Backend; **D. Database**: PostgreSQL; **E. Security Services**: Security Gateway, Policy Enforcement Engine, Threat Detection Engine, Agent Identity Verification, Human Approval Service, Audit Integrity Service; **F. Observability**: OpenTelemetry) with masked credentials and working View, Edit, Enable/Disable, and Test controls
+  - Interactive React Flow Integration Dependency Map (`Frontend → FastAPI Backend → Security Gateway → Policy Engine → Agent Runtime (LangGraph) → AI Model Provider` plus PostgreSQL, Audit Integrity Service, OpenTelemetry, Prometheus/Grafana)
+  - Session-local Environment Configuration supporting Development/Staging/Production variable validation (`APP_ENV`, `API_BASE_URL`, `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, masked `DATABASE_PASSWORD`, `OLLAMA_BASE_URL`, `OTEL_EXPORTER_ENDPOINT`, `LOG_LEVEL`), missing/invalid alerts, and demo reset
+  - Connection Diagnostics table using deterministic `CONNECTED` / `DISCONNECTED` / `DEGRADED` / `NOT_CONFIGURED` / `UNKNOWN` simulated health checks + 8-item Security & Configuration Validation Checklist (`PASS` / `WARNING` / `NOT CONFIGURED`) + slide-over `IntegrationDetailDrawer` with health-check history and dependencies
 - [x] Production TypeScript check (`tsc --noEmit`) and Vite bundle build (`npm run build`) verified with zero errors
 
 ## Demo Data Limitations & Remaining Work
