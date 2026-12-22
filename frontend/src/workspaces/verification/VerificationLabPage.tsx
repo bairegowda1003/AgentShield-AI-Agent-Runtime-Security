@@ -66,6 +66,9 @@ export const VerificationLabPage: React.FC = () => {
 
   // History Filters
   const [historySearch, setHistorySearch] = useState('');
+  const [historyOriginFilter, setHistoryOriginFilter] = useState<
+    'ALL' | 'SEEDED_DEMO' | 'BROWSER_SESSION'
+  >('ALL');
 
   const categories = useMemo(
     () => Array.from(new Set(scenarios.map((s) => s.category))),
@@ -100,17 +103,27 @@ export const VerificationLabPage: React.FC = () => {
     });
   }, [scenarios, suiteSearch, categoryFilter, severityFilter, statusFilter]);
 
+  const historyOriginCounts = useMemo(
+    () => ({
+      seeded: historicalRuns.filter((r) => r.origin === 'SEEDED_DEMO').length,
+      session: historicalRuns.filter((r) => r.origin === 'BROWSER_SESSION').length,
+    }),
+    [historicalRuns]
+  );
+
   const filteredHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
-    if (!q) return historicalRuns;
-    return historicalRuns.filter(
-      (r) =>
+    return historicalRuns.filter((r) => {
+      if (historyOriginFilter !== 'ALL' && r.origin !== historyOriginFilter) return false;
+      if (!q) return true;
+      return (
         r.id.toLowerCase().includes(q) ||
         r.scenarioCode.toLowerCase().includes(q) ||
         r.scenarioTitle.toLowerCase().includes(q) ||
         r.status.toLowerCase().includes(q)
-    );
-  }, [historicalRuns, historySearch]);
+      );
+    });
+  }, [historicalRuns, historySearch, historyOriginFilter]);
 
   const hasSuiteFilters =
     suiteSearch.trim().length > 0 ||
@@ -329,6 +342,18 @@ export const VerificationLabPage: React.FC = () => {
       sortable: true,
       sortAccessor: (r) => r.durationMs,
       render: (run) => <span className="mono">{run.durationMs} ms</span>,
+    },
+    {
+      key: 'origin',
+      header: 'Record Source',
+      sortable: true,
+      sortAccessor: (r) => r.origin,
+      render: (run) =>
+        run.origin === 'BROWSER_SESSION' ? (
+          <StatusBadge variant="cyan">Current Browser Session</StatusBadge>
+        ) : (
+          <StatusBadge variant="info">Seeded Demo Fixture</StatusBadge>
+        ),
     },
     {
       key: 'mode',
@@ -610,21 +635,40 @@ export const VerificationLabPage: React.FC = () => {
               <div className="card-title-wrap">
                 <div className="card-title">
                   Historical Test Runs ({filteredHistory.length})
+                  <StatusBadge variant="warning">NON-LIVE / EXAMPLE HISTORY</StatusBadge>
                 </div>
                 <div className="card-subtitle">
-                  Audit trail of simulated verification runs executed in this workspace session
+                  Seeded demonstration history showing example verification runs.
                 </div>
               </div>
-              <div className="search-input-wrap" style={{ minWidth: 230, flex: '0 1 280px' }}>
-                <Search size={14} className="search-input-icon" />
-                <input
-                  type="text"
-                  className="input"
-                  value={historySearch}
-                  onChange={(e) => setHistorySearch(e.target.value)}
-                  placeholder="Filter history runs..."
-                  aria-label="Filter test execution history"
-                />
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <StatusBadge variant="info">Seeded Demo: {historyOriginCounts.seeded}</StatusBadge>
+                <StatusBadge variant="cyan">Browser Session: {historyOriginCounts.session}</StatusBadge>
+                <select
+                  className="select"
+                  value={historyOriginFilter}
+                  onChange={(e) =>
+                    setHistoryOriginFilter(
+                      e.target.value as 'ALL' | 'SEEDED_DEMO' | 'BROWSER_SESSION'
+                    )
+                  }
+                  aria-label="Filter history runs by record source"
+                >
+                  <option value="ALL">All Sources</option>
+                  <option value="SEEDED_DEMO">Seeded Demo Fixtures</option>
+                  <option value="BROWSER_SESSION">Current Browser Session</option>
+                </select>
+                <div className="search-input-wrap" style={{ minWidth: 200, flex: '0 1 240px' }}>
+                  <Search size={14} className="search-input-icon" />
+                  <input
+                    type="text"
+                    className="input"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="Filter history runs..."
+                    aria-label="Filter test execution history"
+                  />
+                </div>
               </div>
             </div>
 
@@ -635,7 +679,7 @@ export const VerificationLabPage: React.FC = () => {
                 rowKey={(r) => r.id}
                 pageSize={6}
                 emptyTitle="No matching test runs"
-                emptyDescription="Clear the history search filter or run a test scenario above."
+                emptyDescription="Clear the history search or source filter, or run a simulated scenario above."
               />
             </div>
           </section>
