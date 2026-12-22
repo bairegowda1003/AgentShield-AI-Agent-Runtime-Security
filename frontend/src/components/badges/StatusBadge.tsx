@@ -4,6 +4,7 @@ import type {
   AgentStatus,
   ApprovalStatus,
   DecisionType,
+  IntegrationConnectionStatus,
   SeverityLevel,
   TestRunStatus,
   ThreatTriageStatus,
@@ -120,6 +121,28 @@ export function ApprovalStatusBadge({ status }: { status: ApprovalStatus }) {
   return (
     <StatusBadge variant={map[status]} dot={status === 'PENDING'}>
       {status}
+    </StatusBadge>
+  );
+}
+
+export function IntegrationStatusBadge({ status }: { status: IntegrationConnectionStatus }) {
+  const map: Record<
+    IntegrationConnectionStatus,
+    { variant: BadgeVariant; label: string; dot?: boolean }
+  > = {
+    CONNECTED: { variant: 'success', label: 'CONNECTED (DEMO)', dot: true },
+    CONFIGURED_LOCAL: { variant: 'cyan', label: 'DEMO READY', dot: true },
+    DEGRADED: { variant: 'warning', label: 'DEGRADED', dot: true },
+    DISCONNECTED: { variant: 'critical', label: 'DISCONNECTED' },
+    DISCONNECTED_DEMO: { variant: 'neutral', label: 'DISCONNECTED' },
+    UNREACHABLE: { variant: 'critical', label: 'DISCONNECTED' },
+    NOT_CONFIGURED: { variant: 'warning', label: 'NOT CONFIGURED' },
+    UNKNOWN: { variant: 'neutral', label: 'UNKNOWN' },
+  };
+  const item = map[status];
+  return (
+    <StatusBadge variant={item.variant} dot={item.dot}>
+      {item.label}
     </StatusBadge>
   );
 }

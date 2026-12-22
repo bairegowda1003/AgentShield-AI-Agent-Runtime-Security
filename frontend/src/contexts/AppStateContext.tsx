@@ -6,6 +6,8 @@ import type {
   AuditRecord,
   BaselineComparisonRow,
   DecisionType,
+  DeploymentEnvKey,
+  EnvVariableConfig,
   HistoricalTestRun,
   IntegrationConfig,
   PolicyHistoryEntry,
@@ -18,6 +20,7 @@ import type {
 import {
   DEMO_AGENTS,
   DEMO_APPROVALS,
+  DEMO_ENV_CONFIGS,
   DEMO_EVENTS,
   DEMO_HISTORICAL_RUNS,
   DEMO_INTEGRATIONS,
@@ -81,6 +84,17 @@ interface AppStateContextValue {
 
   integrations: IntegrationConfig[];
   updateIntegration: (config: IntegrationConfig) => void;
+  toggleIntegrationEnabled: (id: string) => void;
+  runIntegrationHealthCheck: (id: string) => Promise<IntegrationConfig | null>;
+  runAllIntegrationHealthChecks: () => Promise<void>;
+
+  deploymentEnv: DeploymentEnvKey;
+  setDeploymentEnv: (env: DeploymentEnvKey) => void;
+  envVarsByProfile: Record<DeploymentEnvKey, EnvVariableConfig[]>;
+  updateEnvVar: (env: DeploymentEnvKey, key: string, value: string) => void;
+  resetEnvConfig: (env: DeploymentEnvKey) => void;
+  lastConfigValidatedAt: string;
+  validateEnvConfig: () => void;
 
   notifications: AppNotification[];
   markAllNotificationsRead: () => void;
@@ -109,6 +123,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [historicalRuns, setHistoricalRuns] = useState<HistoricalTestRun[]>(DEMO_HISTORICAL_RUNS);
   const [baselines] = useState<BaselineComparisonRow[]>(ILLUSTRATIVE_BASELINE_COMPARISON);
   const [integrations, setIntegrations] = useState<IntegrationConfig[]>(DEMO_INTEGRATIONS);
+  const [deploymentEnv, setDeploymentEnv] = useState<DeploymentEnvKey>('development');
+  const [envVarsByProfile, setEnvVarsByProfile] =
+    useState<Record<DeploymentEnvKey, EnvVariableConfig[]>>(DEMO_ENV_CONFIGS);
+  const [lastConfigValidatedAt, setLastConfigValidatedAt] = useState<string>(() =>
+    new Date().toISOString()
+  );
   const [notifications, setNotifications] = useState<AppNotification[]>(DEMO_NOTIFICATIONS);
 
   useEffect(() => {
@@ -509,7 +529,138 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const updateIntegration = useCallback((config: IntegrationConfig) => {
-    setIntegrations((prev) => prev.map((item) => (item.id === config.id ? config : item)));
+    setIntegrations((prev) =>
+      prev.map((item) =>
+        item.id === config.id ? { ...config, lastModifiedAt: new Date().toISOString() } : item
+      )
+    );
+  }, []);
+
+  const toggleIntegrationEnabled = useCallback((id: string) => {
+    const now = new Date().toISOString();
+    setIntegrations((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const nextEnabled = !item.enabled;
+        const nextStatus = !nextEnabled
+          ? item.configured
+            ? 'DISCONNECTED'
+            : 'NOT_CONFIGURED'
+          : item.category === 'SECURITY_SERVICE'
+            ? item.id === 'int-identity'
+              ? 'DEGRADED'
+              : 'CONFIGURED_LOCAL'
+            : item.configured
+              ? 'DISCONNECTED'
+              : 'NOT_CONFIGURED';
+        return {
+          ...item,
+          enabled: nextEnabled,
+          status: nextStatus,
+          lastModifiedAt: now,
+          healthNote: nextEnabled
+            ? 'Enabled in frontend session demo configuration.'
+            : 'Disabled by operator in frontend session state.',
+        };
+      })
+    );
+  }, []);
+
+  const runIntegrationHealthCheck = useCallback(
+    async (id: string): Promise<IntegrationConfig | null> => {
+      await new Promise((r) => window.setTimeout(r, 260));
+      const now = new Date().toISOString();
+      let updatedSnapshot: IntegrationConfig | null = null;
+
+      setIntegrations((prev) =>
+        prev.map((item) => {
+          if (item.id !== id) return item;
+          let nextStatus = item.status;
+          let responseTimeMs: number | null = null;
+          let healthNote = item.healthNote;
+          let diagnosticError: string | undefined;
+
+          if (!item.configured) {
+            nextStatus = 'NOT_CONFIGURED';
+            responseTimeMs = null;
+            healthNote =
+              'Missing required configuration or credentials; configure metadata first (demo).';
+            diagnosticError = 'Configuration incomplete (no live credentials or endpoint configured).';
+          } else if (!item.enabled) {
+            nextStatus = 'DISCONNECTED';
+            responseTimeMs = null;
+            healthNote = 'Integration is disabled in session state.';
+            diagnosticError = 'Disabled by operator.';
+          } else if (item.category === 'SECURITY_SERVICE') {
+            responseTimeMs = item.id === 'int-audit' ? 9 : item.id === 'int-threat' ? 19 : 13;
+            if (item.id === 'int-identity') {
+              nextStatus = 'DEGRADED';
+              healthNote =
+                'Simulated check: UI verification flow ready, but demo agent agt-06 remains unverified.';
+              diagnosticError = 'agt-06 identity status is UNVERIFIED.';
+            } else {
+              nextStatus = 'CONFIGURED_LOCAL';
+              healthNote =
+                'Simulated local UI check passed (frontend demonstration module responsive; backend PEP pending).';
+              diagnosticError = undefined;
+            }
+          } else {
+            nextStatus = 'DISCONNECTED';
+            responseTimeMs = 142;
+            healthNote =
+              'Deterministic demo probe: external service unreachable from browser until FastAPI backend is started.';
+            diagnosticError = `Simulated probe timeout reaching ${item.endpoint} (backend offline).`;
+          }
+
+          const entry = {
+            id: `hh-${Date.now()}-${Math.floor(Math.random() * 90 + 10)}`,
+            timestamp: now,
+            status: nextStatus,
+            responseTimeMs,
+            summary: healthNote,
+          };
+
+          updatedSnapshot = {
+            ...item,
+            status: nextStatus,
+            lastCheckedAt: now,
+            responseTimeMs,
+            healthNote,
+            diagnosticError,
+            healthHistory: [entry, ...item.healthHistory].slice(0, 8),
+          };
+          return updatedSnapshot;
+        })
+      );
+
+      return updatedSnapshot;
+    },
+    []
+  );
+
+  const runAllIntegrationHealthChecks = useCallback(async () => {
+    for (const item of integrations) {
+      await runIntegrationHealthCheck(item.id);
+    }
+  }, [integrations, runIntegrationHealthCheck]);
+
+  const updateEnvVar = useCallback((env: DeploymentEnvKey, key: string, value: string) => {
+    setEnvVarsByProfile((prev) => ({
+      ...prev,
+      [env]: prev[env].map((row) => (row.key === key && !row.sensitive ? { ...row, value } : row)),
+    }));
+  }, []);
+
+  const resetEnvConfig = useCallback((env: DeploymentEnvKey) => {
+    setEnvVarsByProfile((prev) => ({
+      ...prev,
+      [env]: DEMO_ENV_CONFIGS[env],
+    }));
+    setLastConfigValidatedAt(new Date().toISOString());
+  }, []);
+
+  const validateEnvConfig = useCallback(() => {
+    setLastConfigValidatedAt(new Date().toISOString());
   }, []);
 
   const markAllNotificationsRead = useCallback(() => {
@@ -530,6 +681,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setScenarios(DEMO_VERIFICATION_SCENARIOS);
     setHistoricalRuns(DEMO_HISTORICAL_RUNS);
     setIntegrations(DEMO_INTEGRATIONS);
+    setDeploymentEnv('development');
+    setEnvVarsByProfile(DEMO_ENV_CONFIGS);
+    setLastConfigValidatedAt(new Date().toISOString());
     setNotifications(DEMO_NOTIFICATIONS);
     setTamperSimulated(false);
     void buildHashChainedAuditRecords().then(setAuditRecords);
@@ -575,6 +729,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         resetVerificationSuite,
         integrations,
         updateIntegration,
+        toggleIntegrationEnabled,
+        runIntegrationHealthCheck,
+        runAllIntegrationHealthChecks,
+        deploymentEnv,
+        setDeploymentEnv,
+        envVarsByProfile,
+        updateEnvVar,
+        resetEnvConfig,
+        lastConfigValidatedAt,
+        validateEnvConfig,
         notifications,
         markAllNotificationsRead,
         markNotificationRead,
