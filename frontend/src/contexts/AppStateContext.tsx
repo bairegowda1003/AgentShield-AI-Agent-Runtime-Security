@@ -465,6 +465,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               durationMs: duration,
               executedAt: now,
               mode: 'SIMULATED_FRONTEND',
+              origin: 'BROWSER_SESSION',
               profileLabel:
                 profile === 'UNPROTECTED_BASELINE'
                   ? 'Baseline A Probe (Demo FAIL)'

@@ -1196,6 +1196,7 @@ export const DEMO_HISTORICAL_RUNS: HistoricalTestRun[] = [
     durationMs: 9,
     executedAt: '2026-12-11T04:10:10Z',
     mode: 'SIMULATED_FRONTEND',
+    origin: 'SEEDED_DEMO',
     profileLabel: 'AgentShield Guardrails (Demo)',
   },
   {
@@ -1206,6 +1207,7 @@ export const DEMO_HISTORICAL_RUNS: HistoricalTestRun[] = [
     durationMs: 15,
     executedAt: '2026-12-11T04:10:08Z',
     mode: 'SIMULATED_FRONTEND',
+    origin: 'SEEDED_DEMO',
     profileLabel: 'AgentShield Guardrails (Demo)',
   },
   {
@@ -1216,6 +1218,7 @@ export const DEMO_HISTORICAL_RUNS: HistoricalTestRun[] = [
     durationMs: 22,
     executedAt: '2026-12-11T04:10:06Z',
     mode: 'SIMULATED_FRONTEND',
+    origin: 'SEEDED_DEMO',
     profileLabel: 'AgentShield Guardrails (Demo)',
   },
   {
@@ -1226,6 +1229,7 @@ export const DEMO_HISTORICAL_RUNS: HistoricalTestRun[] = [
     durationMs: 18,
     executedAt: '2026-12-11T04:10:04Z',
     mode: 'SIMULATED_FRONTEND',
+    origin: 'SEEDED_DEMO',
     profileLabel: 'AgentShield Guardrails (Demo)',
   },
   {
@@ -1236,6 +1240,7 @@ export const DEMO_HISTORICAL_RUNS: HistoricalTestRun[] = [
     durationMs: 29,
     executedAt: '2026-12-11T04:10:02Z',
     mode: 'SIMULATED_FRONTEND',
+    origin: 'SEEDED_DEMO',
     profileLabel: 'AgentShield Guardrails (Demo)',
   },
   {
@@ -1246,6 +1251,7 @@ export const DEMO_HISTORICAL_RUNS: HistoricalTestRun[] = [
     durationMs: 24,
     executedAt: '2026-12-11T04:10:00Z',
     mode: 'SIMULATED_FRONTEND',
+    origin: 'SEEDED_DEMO',
     profileLabel: 'AgentShield Guardrails (Demo)',
   },
 ];
