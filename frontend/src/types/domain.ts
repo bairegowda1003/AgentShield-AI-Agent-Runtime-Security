@@ -20,7 +20,25 @@ export type ThreatTriageStatus =
   | 'CONTAINED'
   | 'DISMISSED';
 export type TestRunStatus = 'IDLE' | 'RUNNING' | 'PASS' | 'FAIL' | 'UNKNOWN' | 'NOT_RUN';
-export type IntegrationConnectionStatus = 'DISCONNECTED_DEMO' | 'CONFIGURED_LOCAL' | 'UNREACHABLE';
+export type IntegrationConnectionStatus =
+  | 'CONNECTED'
+  | 'DISCONNECTED'
+  | 'DEGRADED'
+  | 'NOT_CONFIGURED'
+  | 'UNKNOWN'
+  | 'DISCONNECTED_DEMO'
+  | 'CONFIGURED_LOCAL'
+  | 'UNREACHABLE';
+
+export type DeploymentEnvKey = 'development' | 'staging' | 'production';
+
+export interface EnvVariableConfig {
+  key: string;
+  description: string;
+  value: string;
+  required: boolean;
+  sensitive: boolean;
+}
 
 export interface DataSourceMeta {
   mode: 'SIMULATED_DEMO' | 'LIVE_BACKEND';
@@ -248,17 +266,43 @@ export interface BaselineComparisonRow {
   isIllustrative: boolean;
 }
 
+export interface IntegrationHealthEntry {
+  id: string;
+  timestamp: string;
+  status: IntegrationConnectionStatus;
+  responseTimeMs: number | null;
+  summary: string;
+}
+
 export interface IntegrationConfig {
   id: string;
   name: string;
-  category: 'LLM_RUNTIME' | 'ORCHESTRATION' | 'BACKEND' | 'DATABASE' | 'OBSERVABILITY' | 'TOOL_CONNECTOR';
+  category:
+    | 'AI_PROVIDER'
+    | 'ORCHESTRATION'
+    | 'BACKEND'
+    | 'DATABASE'
+    | 'SECURITY_SERVICE'
+    | 'OBSERVABILITY'
+    | 'LLM_RUNTIME'
+    | 'TOOL_CONNECTOR';
+  providerType: string;
   description: string;
+  purpose: string;
   status: IntegrationConnectionStatus;
+  enabled: boolean;
   configured: boolean;
   modelName?: string;
   endpoint: string;
+  details: Record<string, string>;
   lastCheckedAt: string | null;
+  responseTimeMs: number | null;
+  lastModifiedAt: string;
   healthNote: string;
+  diagnosticError?: string;
+  healthHistory: IntegrationHealthEntry[];
+  dependencies: string[];
+  securityNotes: string[];
   hasSecretField: boolean;
   secretLabel?: string;
   maskedSecretPreview?: string;
