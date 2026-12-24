@@ -1372,7 +1372,7 @@ export const DEMO_INTEGRATIONS: IntegrationConfig[] = [
     ],
     hasSecretField: true,
     secretLabel: 'Provider API Key (Masked Server-Side Ref)',
-    maskedSecretPreview: 'sk-••••••••••••••••••••demo',
+    maskedSecretPreview: '[MASKED_DEMO_PLACEHOLDER]',
   },
 
   // B. AGENT ORCHESTRATION
@@ -1455,7 +1455,7 @@ export const DEMO_INTEGRATIONS: IntegrationConfig[] = [
     ],
     hasSecretField: true,
     secretLabel: 'Internal Control-Plane Secret',
-    maskedSecretPreview: 'ags_••••••••••••••••9f2a',
+    maskedSecretPreview: '[MASKED_DEMO_PLACEHOLDER]',
   },
 
   // D. DATABASE
@@ -1499,7 +1499,7 @@ export const DEMO_INTEGRATIONS: IntegrationConfig[] = [
     ],
     hasSecretField: true,
     secretLabel: 'Database Password (Masked)',
-    maskedSecretPreview: '••••••••••••',
+    maskedSecretPreview: '[MASKED_DEMO_PLACEHOLDER]',
   },
 
   // E. SECURITY SERVICES (6 Core Modules)
