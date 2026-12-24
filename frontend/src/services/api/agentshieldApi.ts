@@ -1,13 +1,17 @@
 import type {
   AgentIdentity,
+  AppNotification,
   ApprovalRequest,
   AuditRecord,
   BaselineComparisonRow,
   CommandCenterSnapshot,
   DataSourceMeta,
+  HistoricalTestRun,
   IntegrationConfig,
+  PolicyHistoryEntry,
   SecurityEvent,
   SecurityPolicy,
+  SecurityRecommendation,
   ThreatDetection,
   VerificationScenario,
 } from '@/types/domain';
@@ -19,19 +23,37 @@ import {
   DEMO_APPROVALS,
   DEMO_AUDIT_SEED,
   DEMO_EVENTS,
+  DEMO_HISTORICAL_RUNS,
   DEMO_INTEGRATIONS,
+  DEMO_NOTIFICATIONS,
   DEMO_POLICIES,
+  DEMO_POLICY_HISTORY,
   DEMO_RECOMMENDATIONS,
   DEMO_THREATS,
   DEMO_VERIFICATION_SCENARIOS,
   ILLUSTRATIVE_BASELINE_COMPARISON,
 } from '@/services/mock/demoData';
 import { apiFetch, DATA_MODE } from './client';
-import { buildAuditPayloadString, computeSha256Hex } from '@/utils/hash';
+import { buildAuditPayloadString, computeSha256Hex, GENESIS_AUDIT_HASH } from '@/utils/hash';
 
 export interface ServiceResult<T> {
   data: T;
   meta: DataSourceMeta;
+}
+
+export interface WorkspaceBootstrapPayload {
+  agents: AgentIdentity[];
+  policies: SecurityPolicy[];
+  policyHistory: PolicyHistoryEntry[];
+  threats: ThreatDetection[];
+  events: SecurityEvent[];
+  approvals: ApprovalRequest[];
+  auditRecords: AuditRecord[];
+  scenarios: VerificationScenario[];
+  historicalRuns: HistoricalTestRun[];
+  baselines: BaselineComparisonRow[];
+  integrations: IntegrationConfig[];
+  notifications: AppNotification[];
 }
 
 function demoMeta(disclaimer: string): DataSourceMeta {
@@ -44,7 +66,7 @@ function demoMeta(disclaimer: string): DataSourceMeta {
 }
 
 export async function buildHashChainedAuditRecords(): Promise<AuditRecord[]> {
-  let prevHash = '0000000000000000000000000000000000000000000000000000000000000000';
+  let prevHash = GENESIS_AUDIT_HASH;
   const records: AuditRecord[] = [];
   for (const item of DEMO_AUDIT_SEED) {
     const payload = buildAuditPayloadString({
@@ -69,9 +91,9 @@ export async function buildHashChainedAuditRecords(): Promise<AuditRecord[]> {
 }
 
 export const agentShieldApi = {
-  async getCommandCenterSnapshot(): Promise<ServiceResult<CommandCenterSnapshot>> {
+  async getCommandCenterSnapshot(signal?: AbortSignal): Promise<ServiceResult<CommandCenterSnapshot>> {
     if (DATA_MODE === 'api') {
-      const data = await apiFetch<CommandCenterSnapshot>('/dashboard/summary');
+      const data = await apiFetch<CommandCenterSnapshot>('/dashboard/summary', { signal });
       return {
         data,
         meta: {
@@ -89,6 +111,22 @@ export const agentShieldApi = {
       (t) => t.status === 'OPEN' || t.status === 'INVESTIGATING'
     ).length;
     const pendingApprovals = DEMO_APPROVALS.filter((a) => a.status === 'PENDING').length;
+    const passedTests = DEMO_VERIFICATION_SCENARIOS.filter((s) => s.status === 'PASS').length;
+    const recommendations: SecurityRecommendation[] = DEMO_RECOMMENDATIONS.map((rec) => {
+      if (rec.id === 'rec-02') {
+        return {
+          ...rec,
+          title: `Review ${pendingApprovals} pending high-risk tool execution requests`,
+        };
+      }
+      if (rec.id === 'rec-03') {
+        return {
+          ...rec,
+          description: `${passedTests} of ${DEMO_VERIFICATION_SCENARIOS.length} security verification scenarios passed in demonstration; run remaining TEST-07 and TEST-08 probes.`,
+        };
+      }
+      return rec;
+    });
 
     return {
       data: {
@@ -103,15 +141,15 @@ export const agentShieldApi = {
         activity24h: DEMO_ACTIVITY_24H,
         activity7d: DEMO_ACTIVITY_7D,
         activity30d: DEMO_ACTIVITY_30D,
-        recommendations: DEMO_RECOMMENDATIONS,
+        recommendations,
       },
       meta: demoMeta('Displaying simulated demonstration telemetry. Backend FastAPI integration is pending.'),
     };
   },
 
-  async listAgents(): Promise<ServiceResult<AgentIdentity[]>> {
+  async listAgents(signal?: AbortSignal): Promise<ServiceResult<AgentIdentity[]>> {
     if (DATA_MODE === 'api') {
-      const data = await apiFetch<AgentIdentity[]>('/agents');
+      const data = await apiFetch<AgentIdentity[]>('/agents', { signal });
       return {
         data,
         meta: { mode: 'LIVE_BACKEND', label: 'FastAPI Agents', disclaimer: '', lastUpdated: new Date().toISOString() },
@@ -123,9 +161,9 @@ export const agentShieldApi = {
     };
   },
 
-  async listPolicies(): Promise<ServiceResult<SecurityPolicy[]>> {
+  async listPolicies(signal?: AbortSignal): Promise<ServiceResult<SecurityPolicy[]>> {
     if (DATA_MODE === 'api') {
-      const data = await apiFetch<SecurityPolicy[]>('/policies');
+      const data = await apiFetch<SecurityPolicy[]>('/policies', { signal });
       return {
         data,
         meta: { mode: 'LIVE_BACKEND', label: 'FastAPI Policies', disclaimer: '', lastUpdated: new Date().toISOString() },
@@ -137,9 +175,23 @@ export const agentShieldApi = {
     };
   },
 
-  async listThreats(): Promise<ServiceResult<ThreatDetection[]>> {
+  async listPolicyHistory(signal?: AbortSignal): Promise<ServiceResult<PolicyHistoryEntry[]>> {
     if (DATA_MODE === 'api') {
-      const data = await apiFetch<ThreatDetection[]>('/threats');
+      const data = await apiFetch<PolicyHistoryEntry[]>('/policies/history', { signal });
+      return {
+        data,
+        meta: { mode: 'LIVE_BACKEND', label: 'FastAPI Policy History', disclaimer: '', lastUpdated: new Date().toISOString() },
+      };
+    }
+    return {
+      data: DEMO_POLICY_HISTORY,
+      meta: demoMeta('Simulated policy audit history.'),
+    };
+  },
+
+  async listThreats(signal?: AbortSignal): Promise<ServiceResult<ThreatDetection[]>> {
+    if (DATA_MODE === 'api') {
+      const data = await apiFetch<ThreatDetection[]>('/threats', { signal });
       return {
         data,
         meta: { mode: 'LIVE_BACKEND', label: 'FastAPI Threats', disclaimer: '', lastUpdated: new Date().toISOString() },
@@ -151,9 +203,9 @@ export const agentShieldApi = {
     };
   },
 
-  async listEvents(): Promise<ServiceResult<SecurityEvent[]>> {
+  async listEvents(signal?: AbortSignal): Promise<ServiceResult<SecurityEvent[]>> {
     if (DATA_MODE === 'api') {
-      const data = await apiFetch<SecurityEvent[]>('/events');
+      const data = await apiFetch<SecurityEvent[]>('/events', { signal });
       return {
         data,
         meta: { mode: 'LIVE_BACKEND', label: 'FastAPI Events', disclaimer: '', lastUpdated: new Date().toISOString() },
@@ -165,9 +217,9 @@ export const agentShieldApi = {
     };
   },
 
-  async listApprovals(): Promise<ServiceResult<ApprovalRequest[]>> {
+  async listApprovals(signal?: AbortSignal): Promise<ServiceResult<ApprovalRequest[]>> {
     if (DATA_MODE === 'api') {
-      const data = await apiFetch<ApprovalRequest[]>('/governance/approvals');
+      const data = await apiFetch<ApprovalRequest[]>('/governance/approvals', { signal });
       return {
         data,
         meta: { mode: 'LIVE_BACKEND', label: 'FastAPI Approvals', disclaimer: '', lastUpdated: new Date().toISOString() },
@@ -179,9 +231,9 @@ export const agentShieldApi = {
     };
   },
 
-  async listAuditRecords(): Promise<ServiceResult<AuditRecord[]>> {
+  async listAuditRecords(signal?: AbortSignal): Promise<ServiceResult<AuditRecord[]>> {
     if (DATA_MODE === 'api') {
-      const data = await apiFetch<AuditRecord[]>('/governance/audit');
+      const data = await apiFetch<AuditRecord[]>('/governance/audit', { signal });
       return {
         data,
         meta: { mode: 'LIVE_BACKEND', label: 'FastAPI Audit Log', disclaimer: '', lastUpdated: new Date().toISOString() },
@@ -194,9 +246,9 @@ export const agentShieldApi = {
     };
   },
 
-  async listVerificationScenarios(): Promise<ServiceResult<VerificationScenario[]>> {
+  async listVerificationScenarios(signal?: AbortSignal): Promise<ServiceResult<VerificationScenario[]>> {
     if (DATA_MODE === 'api') {
-      const data = await apiFetch<VerificationScenario[]>('/verification/scenarios');
+      const data = await apiFetch<VerificationScenario[]>('/verification/scenarios', { signal });
       return {
         data,
         meta: { mode: 'LIVE_BACKEND', label: 'FastAPI Verification', disclaimer: '', lastUpdated: new Date().toISOString() },
@@ -208,9 +260,23 @@ export const agentShieldApi = {
     };
   },
 
-  async getBaselineComparisons(): Promise<ServiceResult<BaselineComparisonRow[]>> {
+  async listHistoricalRuns(signal?: AbortSignal): Promise<ServiceResult<HistoricalTestRun[]>> {
     if (DATA_MODE === 'api') {
-      const data = await apiFetch<BaselineComparisonRow[]>('/verification/baselines');
+      const data = await apiFetch<HistoricalTestRun[]>('/verification/runs', { signal });
+      return {
+        data,
+        meta: { mode: 'LIVE_BACKEND', label: 'FastAPI Test Runs', disclaimer: '', lastUpdated: new Date().toISOString() },
+      };
+    }
+    return {
+      data: DEMO_HISTORICAL_RUNS,
+      meta: demoMeta('Seeded demonstration verification history.'),
+    };
+  },
+
+  async getBaselineComparisons(signal?: AbortSignal): Promise<ServiceResult<BaselineComparisonRow[]>> {
+    if (DATA_MODE === 'api') {
+      const data = await apiFetch<BaselineComparisonRow[]>('/verification/baselines', { signal });
       return {
         data,
         meta: { mode: 'LIVE_BACKEND', label: 'Live Benchmark Results', disclaimer: '', lastUpdated: new Date().toISOString() },
@@ -222,9 +288,9 @@ export const agentShieldApi = {
     };
   },
 
-  async listIntegrations(): Promise<ServiceResult<IntegrationConfig[]>> {
+  async listIntegrations(signal?: AbortSignal): Promise<ServiceResult<IntegrationConfig[]>> {
     if (DATA_MODE === 'api') {
-      const data = await apiFetch<IntegrationConfig[]>('/integrations');
+      const data = await apiFetch<IntegrationConfig[]>('/integrations', { signal });
       return {
         data,
         meta: { mode: 'LIVE_BACKEND', label: 'FastAPI Integrations', disclaimer: '', lastUpdated: new Date().toISOString() },
@@ -233,6 +299,68 @@ export const agentShieldApi = {
     return {
       data: DEMO_INTEGRATIONS,
       meta: demoMeta('Frontend environment configuration view. Live services remain disconnected until backend setup.'),
+    };
+  },
+
+  async listNotifications(signal?: AbortSignal): Promise<ServiceResult<AppNotification[]>> {
+    if (DATA_MODE === 'api') {
+      const data = await apiFetch<AppNotification[]>('/notifications', { signal });
+      return {
+        data,
+        meta: { mode: 'LIVE_BACKEND', label: 'FastAPI Notifications', disclaimer: '', lastUpdated: new Date().toISOString() },
+      };
+    }
+    return {
+      data: DEMO_NOTIFICATIONS,
+      meta: demoMeta('Simulated alert notifications.'),
+    };
+  },
+
+  async hydrateWorkspaceState(signal?: AbortSignal): Promise<ServiceResult<WorkspaceBootstrapPayload>> {
+    const [
+      agentsRes,
+      policiesRes,
+      policyHistoryRes,
+      threatsRes,
+      eventsRes,
+      approvalsRes,
+      auditRes,
+      scenariosRes,
+      runsRes,
+      baselinesRes,
+      integrationsRes,
+      notificationsRes,
+    ] = await Promise.all([
+      this.listAgents(signal),
+      this.listPolicies(signal),
+      this.listPolicyHistory(signal),
+      this.listThreats(signal),
+      this.listEvents(signal),
+      this.listApprovals(signal),
+      this.listAuditRecords(signal),
+      this.listVerificationScenarios(signal),
+      this.listHistoricalRuns(signal),
+      this.getBaselineComparisons(signal),
+      this.listIntegrations(signal),
+      this.listNotifications(signal),
+    ]);
+
+    return {
+      data: {
+        agents: agentsRes.data,
+        policies: policiesRes.data,
+        policyHistory: policyHistoryRes.data,
+        threats: threatsRes.data,
+        events: eventsRes.data,
+        approvals: approvalsRes.data,
+        auditRecords: auditRes.data,
+        scenarios: scenariosRes.data,
+        historicalRuns: runsRes.data,
+        baselines: baselinesRes.data,
+        integrations: integrationsRes.data,
+        notifications: notificationsRes.data,
+      },
+      meta: agentsRes.meta,
     };
   },
 };
