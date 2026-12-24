@@ -166,7 +166,10 @@ export const GlobalSearchModal: React.FC<{ open: boolean; onClose: () => void }>
                     key={`${item.kind}-${item.id}`}
                     type="button"
                     onClick={() => {
-                      navigate(item.route);
+                      navigate(
+                        item.route,
+                        item.kind === 'Workspace' ? undefined : { state: { focusId: item.id } }
+                      );
                       onClose();
                     }}
                     style={{

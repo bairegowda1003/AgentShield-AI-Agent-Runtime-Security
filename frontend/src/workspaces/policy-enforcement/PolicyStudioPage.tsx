@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
   Clock,
@@ -53,6 +54,20 @@ export const PolicyStudioPage: React.FC = () => {
   const [editingPolicy, setEditingPolicy] = useState<SecurityPolicy | null>(null);
   const [selectedPolicy, setSelectedPolicy] = useState<SecurityPolicy | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SecurityPolicy | null>(null);
+
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const focusId = (location.state as { focusId?: string } | null)?.focusId;
+    if (!focusId) return;
+    const match = policies.find((p) => p.id === focusId);
+    if (match) {
+      setActiveTab('registry');
+      setSelectedPolicy(match);
+    }
+    void navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, policies, navigate]);
 
   const overview = useMemo(() => {
     const total = policies.length;

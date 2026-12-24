@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Ban,
   Bot,
@@ -57,6 +58,19 @@ export const AgentIdentityPage: React.FC = () => {
     targetStatus: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
   } | null>(null);
 
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const focusId = (location.state as { focusId?: string } | null)?.focusId;
+    if (!focusId) return;
+    const match = agents.find((a) => a.id === focusId);
+    if (match) {
+      setSelectedAgent(match);
+    }
+    void navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, agents, navigate]);
+
   const summary = useMemo(() => {
     const total = agents.length;
     const active = agents.filter((a) => a.status === 'ACTIVE').length;
@@ -110,9 +124,12 @@ export const AgentIdentityPage: React.FC = () => {
         tone: 'success',
       });
     } else {
-      const nextNum = agents.length + 1;
+      const maxNum = agents.reduce((max, a) => {
+        const m = /^agt-(\d+)$/.exec(a.id);
+        return m ? Math.max(max, Number(m[1])) : max;
+      }, agents.length);
       const created: AgentIdentity = {
-        id: `agt-${String(nextNum).padStart(2, '0')}`,
+        id: `agt-${String(maxNum + 1).padStart(2, '0')}`,
         slug: values.slug,
         name: values.name,
         owner: values.owner,

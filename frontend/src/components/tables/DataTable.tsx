@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { EmptyState, ErrorState, TableSkeleton } from '@/components/feedback/StateViews';
 
@@ -43,6 +43,12 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const [page, setPage] = useState(1);
   const [sortState, setSortState] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
+
+  const rowSignature = useMemo(() => rows.map(rowKey).join('|'), [rows, rowKey]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [rowSignature]);
 
   const sortedRows = useMemo(() => {
     if (!sortState) return rows;

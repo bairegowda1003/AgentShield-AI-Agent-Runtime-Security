@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertOctagon,
   CheckCircle2,
@@ -65,6 +66,18 @@ export const ThreatDetectionPage: React.FC = () => {
     threat: ThreatDetection;
     action: 'RESOLVE' | 'REOPEN';
   } | null>(null);
+
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const focusId = (location.state as { focusId?: string } | null)?.focusId;
+    if (!focusId) return;
+    if (threats.some((t) => t.id === focusId)) {
+      setSelectedThreatId(focusId);
+    }
+    void navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, threats, navigate]);
 
   const selectedThreat = useMemo(
     () => (selectedThreatId ? threats.find((t) => t.id === selectedThreatId) ?? null : null),

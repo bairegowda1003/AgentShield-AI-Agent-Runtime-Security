@@ -505,6 +505,51 @@
   gap: 8px;
 }
 
+.mobile-data-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.mobile-card-list > .mobile-data-card {
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-secondary);
+  border: 1px solid var(--border-default);
+}
+
+.mobile-data-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mobile-data-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  font-size: 0.78rem;
+  color: var(--text-primary);
+}
+
+.mobile-data-card-grid > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mobile-data-field-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+
 .table-pagination {
   display: flex;
   flex-wrap: wrap;

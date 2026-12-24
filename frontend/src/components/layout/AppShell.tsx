@@ -6,6 +6,8 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { Topbar } from '@/components/layout/Topbar';
 import { GlobalSearchModal } from '@/components/dialogs/GlobalSearchModal';
 import { SettingsModal } from '@/components/dialogs/SettingsModal';
+import { ErrorState, TableSkeleton } from '@/components/feedback/StateViews';
+import { useAppState } from '@/contexts/AppStateContext';
 
 export const AppShell: React.FC = () => {
   const [collapsed, setCollapsed] = useState(false);
@@ -13,6 +15,7 @@ export const AppShell: React.FC = () => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const location = useLocation();
+  const { dataMode, isHydrating, hydrationError, retryHydration } = useAppState();
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -43,17 +46,31 @@ export const AppShell: React.FC = () => {
         />
 
         <main className="page-viewport" id="main-content">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={location.pathname}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16 }}
-            >
-              <Outlet />
-            </motion.div>
-          </AnimatePresence>
+          {dataMode === 'api' && hydrationError ? (
+            <div className="card">
+              <ErrorState
+                title="FastAPI Control Plane Unreachable"
+                description={`${hydrationError} Verify the backend service or switch VITE_DATA_MODE=demo.`}
+                onRetry={retryHydration}
+              />
+            </div>
+          ) : dataMode === 'api' && isHydrating ? (
+            <div className="card">
+              <TableSkeleton rows={6} />
+            </div>
+          ) : (
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={location.pathname}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16 }}
+              >
+                <Outlet />
+              </motion.div>
+            </AnimatePresence>
+          )}
         </main>
       </div>
 
