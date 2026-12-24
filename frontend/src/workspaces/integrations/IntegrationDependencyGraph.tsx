@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import {
   Background,
   Controls,
@@ -8,12 +8,14 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  useReactFlow,
   type Edge,
   type Node,
   type NodeProps,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { GitBranch } from 'lucide-react';
+import { GitBranch, Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
+import { useTheme } from '@/contexts/ThemeContext';
 import type { IntegrationConfig, IntegrationConnectionStatus } from '@/types/domain';
 import { IntegrationStatusBadge, StatusBadge } from '@/components/badges/StatusBadge';
 
@@ -28,7 +30,11 @@ const DepArchNode: React.FC<NodeProps<Node<DepNodeData>>> = ({ data }) => {
   return (
     <div
       className="arch-node-card"
-      style={{ minWidth: 175, cursor: data.integrationId ? 'pointer' : 'default' }}
+      style={{
+        width: 192,
+        minWidth: 192,
+        cursor: data.integrationId ? 'pointer' : 'default',
+      }}
     >
       <Handle
         id="left"
@@ -42,7 +48,7 @@ const DepArchNode: React.FC<NodeProps<Node<DepNodeData>>> = ({ data }) => {
         position={Position.Top}
         style={{ background: 'var(--accent-primary)', width: 7, height: 7 }}
       />
-      <div style={{ fontWeight: 700, fontSize: '0.81rem' }}>{data.label}</div>
+      <div style={{ fontWeight: 700, fontSize: '0.8rem', lineHeight: 1.25 }}>{data.label}</div>
       <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: 2 }}>
         {data.role}
       </div>
@@ -76,6 +82,8 @@ const DependencyGraphInner: React.FC<IntegrationDependencyGraphProps> = ({
   integrations,
   onSelectIntegration,
 }) => {
+  const { theme } = useTheme();
+  const { zoomIn, zoomOut, fitView } = useReactFlow();
   const byId = useMemo(() => new Map(integrations.map((i) => [i.id, i])), [integrations]);
 
   const statusOf = (id: string): IntegrationConnectionStatus =>
@@ -86,20 +94,20 @@ const DependencyGraphInner: React.FC<IntegrationDependencyGraphProps> = ({
       {
         id: 'frontend',
         type: 'depNode',
-        position: { x: 20, y: 120 },
+        position: { x: 20, y: 24 },
         data: {
           label: 'Frontend Console',
-          role: 'React + TypeScript UI',
+          role: 'Implemented React + TS UI',
           status: 'CONFIGURED_LOCAL',
         },
       },
       {
         id: 'fastapi',
         type: 'depNode',
-        position: { x: 250, y: 120 },
+        position: { x: 255, y: 24 },
         data: {
           label: 'FastAPI Backend',
-          role: 'Control Plane API',
+          role: 'Planned Control Plane API',
           status: statusOf('int-fastapi'),
           integrationId: 'int-fastapi',
         },
@@ -107,10 +115,10 @@ const DependencyGraphInner: React.FC<IntegrationDependencyGraphProps> = ({
       {
         id: 'gateway',
         type: 'depNode',
-        position: { x: 485, y: 120 },
+        position: { x: 490, y: 24 },
         data: {
           label: 'Security Gateway',
-          role: 'Interception PEP',
+          role: 'Demo Interception PEP',
           status: statusOf('int-gateway'),
           integrationId: 'int-gateway',
         },
@@ -118,10 +126,10 @@ const DependencyGraphInner: React.FC<IntegrationDependencyGraphProps> = ({
       {
         id: 'policy',
         type: 'depNode',
-        position: { x: 720, y: 40 },
+        position: { x: 725, y: 24 },
         data: {
           label: 'Policy Engine',
-          role: 'ALLOW / BLOCK / REVIEW',
+          role: 'Demo Rule Evaluator',
           status: statusOf('int-policy'),
           integrationId: 'int-policy',
         },
@@ -129,43 +137,21 @@ const DependencyGraphInner: React.FC<IntegrationDependencyGraphProps> = ({
       {
         id: 'langgraph',
         type: 'depNode',
-        position: { x: 720, y: 195 },
+        position: { x: 960, y: 24 },
         data: {
           label: 'Agent Runtime (LangGraph)',
-          role: 'Orchestration Graph',
+          role: 'Planned Orchestration',
           status: statusOf('int-langgraph'),
           integrationId: 'int-langgraph',
         },
       },
       {
-        id: 'ai-provider',
-        type: 'depNode',
-        position: { x: 965, y: 195 },
-        data: {
-          label: 'AI Provider (Ollama / Hosted)',
-          role: 'LLM Inference',
-          status: statusOf('int-ollama'),
-          integrationId: 'int-ollama',
-        },
-      },
-      {
-        id: 'postgres',
-        type: 'depNode',
-        position: { x: 250, y: 315 },
-        data: {
-          label: 'PostgreSQL',
-          role: 'Relational Ledger',
-          status: statusOf('int-postgres'),
-          integrationId: 'int-postgres',
-        },
-      },
-      {
         id: 'audit',
         type: 'depNode',
-        position: { x: 485, y: 315 },
+        position: { x: 490, y: 170 },
         data: {
           label: 'Audit Integrity Service',
-          role: 'SHA-256 Hash Chain',
+          role: 'Browser SHA-256 Chain',
           status: statusOf('int-audit'),
           integrationId: 'int-audit',
         },
@@ -173,21 +159,43 @@ const DependencyGraphInner: React.FC<IntegrationDependencyGraphProps> = ({
       {
         id: 'otel',
         type: 'depNode',
-        position: { x: 720, y: 315 },
+        position: { x: 725, y: 170 },
         data: {
           label: 'OpenTelemetry',
-          role: 'Traces / Logs / Metrics',
+          role: 'Planned Traces & Metrics',
           status: statusOf('int-otel'),
           integrationId: 'int-otel',
         },
       },
       {
+        id: 'ai-provider',
+        type: 'depNode',
+        position: { x: 960, y: 170 },
+        data: {
+          label: 'AI Provider (Ollama / Hosted)',
+          role: 'Planned LLM Inference',
+          status: statusOf('int-ollama'),
+          integrationId: 'int-ollama',
+        },
+      },
+      {
+        id: 'postgres',
+        type: 'depNode',
+        position: { x: 255, y: 310 },
+        data: {
+          label: 'PostgreSQL',
+          role: 'Planned Relational DB',
+          status: statusOf('int-postgres'),
+          integrationId: 'int-postgres',
+        },
+      },
+      {
         id: 'prom-grafana',
         type: 'depNode',
-        position: { x: 965, y: 315 },
+        position: { x: 725, y: 310 },
         data: {
           label: 'Prometheus / Grafana',
-          role: 'SOC Dashboards (Planned)',
+          role: 'Planned SOC Dashboards',
           status: statusOf('int-otel'),
           integrationId: 'int-otel',
         },
@@ -199,15 +207,15 @@ const DependencyGraphInner: React.FC<IntegrationDependencyGraphProps> = ({
   const edges = useMemo<Edge[]>(() => {
     const defs = [
       { id: 'd-fe-api', source: 'frontend', target: 'fastapi', label: 'REST / JSON', sH: 'right', tH: 'left', color: '#32d9ca' },
-      { id: 'd-api-gw', source: 'fastapi', target: 'gateway', label: 'Tool Mediation', sH: 'right', tH: 'left', color: '#32d9ca' },
+      { id: 'd-api-gw', source: 'fastapi', target: 'gateway', label: 'Tool Call', sH: 'right', tH: 'left', color: '#32d9ca' },
       { id: 'd-gw-pol', source: 'gateway', target: 'policy', label: 'Policy Eval', sH: 'right', tH: 'left', color: '#35d39a' },
-      { id: 'd-pol-lg', source: 'policy', target: 'langgraph', label: 'Authorized Dispatch', sH: 'bottom', tH: 'top', color: '#35d39a' },
-      { id: 'd-lg-ai', source: 'langgraph', target: 'ai-provider', label: 'Inference Prompt', sH: 'right', tH: 'left', color: '#5b9bff' },
+      { id: 'd-pol-lg', source: 'policy', target: 'langgraph', label: 'Authorized', sH: 'right', tH: 'left', color: '#35d39a' },
+      { id: 'd-lg-ai', source: 'langgraph', target: 'ai-provider', label: 'LLM Inference', sH: 'bottom', tH: 'top', color: '#5b9bff' },
       { id: 'd-api-pg', source: 'fastapi', target: 'postgres', label: 'SQLAlchemy Pool', sH: 'bottom', tH: 'top', color: '#f5b84b' },
       { id: 'd-gw-aud', source: 'gateway', target: 'audit', label: 'SHA-256 Event', sH: 'bottom', tH: 'top', color: '#8b7cff' },
-      { id: 'd-aud-pg', source: 'audit', target: 'postgres', label: 'Persist Ledger', sH: 'left', tH: 'right', color: '#8b7cff' },
-      { id: 'd-gw-otel', source: 'gateway', target: 'otel', label: 'OTLP Spans', sH: 'bottom', tH: 'top', color: '#5b9bff' },
-      { id: 'd-otel-pg', source: 'otel', target: 'prom-grafana', label: 'Scrape / Dashboards', sH: 'right', tH: 'left', color: '#5b9bff' },
+      { id: 'd-aud-pg', source: 'audit', target: 'postgres', label: 'Persist Ledger', sH: 'bottom', tH: 'left', color: '#8b7cff' },
+      { id: 'd-pol-otel', source: 'policy', target: 'otel', label: 'OTLP Spans', sH: 'bottom', tH: 'top', color: '#5b9bff' },
+      { id: 'd-otel-pg', source: 'otel', target: 'prom-grafana', label: 'Scrape / Dashboards', sH: 'bottom', tH: 'top', color: '#5b9bff' },
     ];
 
     return defs.map((e) => ({
@@ -216,14 +224,24 @@ const DependencyGraphInner: React.FC<IntegrationDependencyGraphProps> = ({
       target: e.target,
       sourceHandle: e.sH,
       targetHandle: e.tH,
+      type: 'smoothstep',
       label: e.label,
       animated: true,
       style: { stroke: e.color, strokeWidth: 2 },
-      labelStyle: { fill: 'var(--text-secondary)', fontSize: 10.5 },
-      labelBgStyle: { fill: 'var(--bg-surface)', fillOpacity: 0.9 },
+      labelStyle: { fill: 'var(--text-secondary)', fontSize: 10, fontWeight: 600 },
+      labelBgStyle: { fill: 'var(--bg-surface)', fillOpacity: 0.94 },
+      labelBgPadding: [4, 2] as [number, number],
+      labelBgBorderRadius: 4,
       markerEnd: { type: MarkerType.ArrowClosed, color: e.color },
     }));
   }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void fitView({ padding: 0.14, duration: 220 });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [fitView]);
 
   return (
     <section className="card" aria-label="Integration Dependency Architecture" style={{ marginBottom: 18 }}>
@@ -234,14 +252,40 @@ const DependencyGraphInner: React.FC<IntegrationDependencyGraphProps> = ({
             Integration Dependency &amp; Infrastructure Map
           </div>
           <div className="card-subtitle">
-            Click any service node to open its configuration, health history, and security notes in the Detail Drawer
+            Click any planned or demo service node to inspect configuration details, health history, and security notes
           </div>
         </div>
-        <StatusBadge variant="info">REACT FLOW TOPOLOGY</StatusBadge>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          <StatusBadge variant="info">SIMULATED TOPOLOGY</StatusBadge>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void zoomIn({ duration: 180 })}
+            aria-label="Zoom in dependency map"
+          >
+            <ZoomIn size={13} /> Zoom In
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void zoomOut({ duration: 180 })}
+            aria-label="Zoom out dependency map"
+          >
+            <ZoomOut size={13} /> Zoom Out
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void fitView({ padding: 0.14, duration: 220 })}
+          >
+            <Maximize2 size={13} /> Fit View
+          </button>
+        </div>
       </div>
 
       <div className="card-body">
-        <div className="reactflow-wrapper" style={{ height: 'clamp(340px, 50vh, 460px)' }}>
+        <div className="reactflow-wrapper" style={{ height: 'clamp(360px, 50vh, 455px)' }}>
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -264,8 +308,13 @@ const DependencyGraphInner: React.FC<IntegrationDependencyGraphProps> = ({
             <MiniMap
               pannable
               zoomable
+              bgColor="var(--bg-surface)"
               nodeColor="var(--bg-surface-secondary)"
-              maskColor="rgba(9, 12, 18, 0.62)"
+              nodeStrokeColor="var(--border-strong)"
+              nodeBorderRadius={4}
+              maskColor={
+                theme === 'dark' ? 'rgba(9, 12, 18, 0.72)' : 'rgba(226, 234, 243, 0.68)'
+              }
             />
           </ReactFlow>
         </div>

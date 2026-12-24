@@ -387,7 +387,16 @@ export const IntegrationsPage: React.FC = () => {
                       </p>
 
                       {/* Structured Configuration Summary */}
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6 }}>
+                      <div
+                        className={
+                          items.length === 1 ? 'integration-single-details' : undefined
+                        }
+                        style={
+                          items.length === 1
+                            ? undefined
+                            : { display: 'grid', gridTemplateColumns: '1fr', gap: 6 }
+                        }
+                      >
                         <div className="kv-item">
                           <span className="kv-label">Endpoint</span>
                           <span
@@ -398,7 +407,7 @@ export const IntegrationsPage: React.FC = () => {
                           </span>
                         </div>
                         {Object.entries(item.details)
-                          .slice(0, 4)
+                          .slice(0, items.length === 1 ? 6 : 4)
                           .map(([label, val]) => (
                             <div key={label} className="kv-item">
                               <span className="kv-label">{label}</span>
@@ -414,8 +423,8 @@ export const IntegrationsPage: React.FC = () => {
                           <span className="kv-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                             <Lock size={11} /> {item.secretLabel ?? 'Credential'}
                           </span>
-                          <span className="kv-value mono" style={{ fontSize: '0.75rem' }}>
-                            {item.maskedSecretPreview || '•••••••••••• (masked)'}
+                          <span className="kv-value mono" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                            {item.maskedSecretPreview || '[MASKED_DEMO_PLACEHOLDER]'}
                           </span>
                         </div>
                       )}
@@ -426,6 +435,13 @@ export const IntegrationsPage: React.FC = () => {
                         </StatusBadge>
                         <StatusBadge variant={item.configured ? 'info' : 'warning'}>
                           {item.configured ? 'CONFIGURED (DEMO)' : 'NOT CONFIGURED'}
+                        </StatusBadge>
+                        <StatusBadge
+                          variant={item.category === 'SECURITY_SERVICE' ? 'cyan' : 'neutral'}
+                        >
+                          {item.category === 'SECURITY_SERVICE'
+                            ? 'SIMULATED UI + PLANNED BACKEND'
+                            : 'PLANNED BACKEND / RUNTIME'}
                         </StatusBadge>
                       </div>
 

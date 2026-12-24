@@ -216,8 +216,8 @@ export const EnvironmentConfigSection: React.FC<EnvironmentConfigSectionProps> =
           </table>
         </div>
 
-        {/* Mobile Cards */}
-        <div className="mobile-cards-wrap">
+        {/* Mobile Cards (shown only below 768px via components.css .mobile-card-list) */}
+        <div className="mobile-card-list">
           {envVars.map((v) => {
             const st = report.states[v.key];
             return (

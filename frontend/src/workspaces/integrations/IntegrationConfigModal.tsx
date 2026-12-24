@@ -46,7 +46,7 @@ export const IntegrationConfigModal: React.FC<IntegrationConfigModalProps> = ({
 
     const maskedSecret =
       integration.hasSecretField && secretPlaceholder.trim()
-        ? `${secretPlaceholder.trim().slice(0, 2)}••••••••••••(demo)`
+        ? '[MASKED_DEMO_PLACEHOLDER]'
         : integration.maskedSecretPreview;
 
     onSave({
