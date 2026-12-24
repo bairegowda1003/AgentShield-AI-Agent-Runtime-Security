@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "npm run typecheck && node scripts/lint-check.mjs",
+    "test": "node scripts/run-tests.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
