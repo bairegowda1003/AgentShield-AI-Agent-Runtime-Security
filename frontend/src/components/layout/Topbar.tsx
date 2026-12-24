@@ -84,8 +84,8 @@ export const Topbar: React.FC<TopbarProps> = ({
           <Menu size={18} />
         </button>
 
-        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, lineHeight: 1.2 }}>
-          <nav className="breadcrumb" aria-label="Workspace breadcrumb" style={{ fontSize: '0.73rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, lineHeight: 1.25 }}>
+          <nav className="breadcrumb" aria-label="Workspace breadcrumb" style={{ fontSize: '0.8rem', fontWeight: 600 }}>
             <Link
               to="/welcome"
               className="breadcrumb-root"
@@ -93,22 +93,28 @@ export const Topbar: React.FC<TopbarProps> = ({
             >
               AgentShield
             </Link>
-            <ChevronRight size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-            <span style={{ color: 'var(--text-muted)', textTransform: 'capitalize' }}>
-              {activeRoute.group.toLowerCase()}
+            <ChevronRight size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+            <span
+              style={{
+                color: 'var(--text-primary)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {activeRoute.label}
             </span>
           </nav>
           <span
             style={{
-              fontSize: '0.96rem',
-              fontWeight: 700,
-              color: 'var(--text-primary)',
+              fontSize: '0.72rem',
+              color: 'var(--text-secondary)',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
             }}
           >
-            {activeRoute.label}
+            {activeRoute.description}
           </span>
         </div>
       </div>
