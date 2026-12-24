@@ -70,6 +70,7 @@
   - Session-local Environment Configuration supporting Development/Staging/Production variable validation (`APP_ENV`, `API_BASE_URL`, `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, masked `DATABASE_PASSWORD`, `OLLAMA_BASE_URL`, `OTEL_EXPORTER_ENDPOINT`, `LOG_LEVEL`), missing/invalid alerts, deduplicated desktop-table / mobile-card rendering, and demo reset
   - Connection Diagnostics table using deterministic `CONNECTED` / `DISCONNECTED` / `DEGRADED` / `NOT_CONFIGURED` / `UNKNOWN` simulated health checks + 8-item Security & Configuration Validation Checklist (`PASS` / `WARNING` / `NOT CONFIGURED`) + slide-over `IntegrationDetailDrawer` with health-check history and dependencies
 - [x] `Topbar` breadcrumb updated across workspaces (`AgentShield > <Workspace Label>`, displaying `AgentShield > Integrations & Environment` on `/integrations`)
+- [x] Mobile responsive polish (`<= 640px`, 375px–480px): stacked `.demo-banner` vertically with full-width readable message and lower tag badge; clamped `.topbar-popover` (`position: fixed`, `max-width: calc(100vw - 24px)`, vertical internal scroll) to prevent left/right viewport clipping; tightened compact mobile topbar control spacing so title truncation and all 5 header controls stay non-overlapping
 - [x] Production TypeScript check (`tsc --noEmit`) and Vite bundle build (`npm run build`) verified with zero errors
 
 ## Demo Data Limitations & Remaining Work
