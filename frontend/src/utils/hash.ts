@@ -1,3 +1,8 @@
+import type { AuditRecord } from '@/types/domain';
+
+export const GENESIS_AUDIT_HASH =
+  '0000000000000000000000000000000000000000000000000000000000000000';
+
 /**
  * Compute a deterministic SHA-256 hex digest using Web Crypto API.
  * Used in the Audit Explorer frontend demonstration to verify hash-chain links.
@@ -37,6 +42,56 @@ export function buildAuditPayloadString(fields: {
     fields.decision,
     fields.previousHash,
   ].join('|');
+}
+
+export interface AuditChainVerificationResult {
+  verifiedRecords: AuditRecord[];
+  valid: boolean;
+  brokenSequence: number | null;
+}
+
+/**
+ * Verify a sequential SHA-256 audit log. Any broken link or modified record
+ * invalidates that record and all downstream dependent records in the chain.
+ */
+export async function verifyAuditRecordsChain(
+  records: AuditRecord[]
+): Promise<AuditChainVerificationResult> {
+  let brokenSequence: number | null = null;
+  let expectedPrev = GENESIS_AUDIT_HASH;
+  const verifiedRecords: AuditRecord[] = [];
+
+  for (const rec of records) {
+    const payload = buildAuditPayloadString({
+      sequence: rec.sequence,
+      timestamp: rec.timestamp,
+      agentName: rec.agentName,
+      tool: rec.tool,
+      action: rec.action,
+      decision: rec.decision,
+      previousHash: rec.previousHash,
+    });
+    const recomputed = await computeSha256Hex(payload);
+    const contentMatches = recomputed === rec.currentHash;
+    const linkMatches = rec.previousHash === expectedPrev;
+
+    if ((!contentMatches || !linkMatches) && brokenSequence === null) {
+      brokenSequence = rec.sequence;
+    }
+
+    verifiedRecords.push({
+      ...rec,
+      verificationStatus: brokenSequence === null ? 'VALID' : 'TAMPERED',
+    });
+
+    expectedPrev = recomputed;
+  }
+
+  return {
+    verifiedRecords,
+    valid: brokenSequence === null,
+    brokenSequence,
+  };
 }
 
 export function truncateHash(hash: string, lead = 10, tail = 6): string {
