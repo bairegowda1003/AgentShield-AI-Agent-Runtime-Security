@@ -71,7 +71,12 @@
   - Connection Diagnostics table using deterministic `CONNECTED` / `DISCONNECTED` / `DEGRADED` / `NOT_CONFIGURED` / `UNKNOWN` simulated health checks + 8-item Security & Configuration Validation Checklist (`PASS` / `WARNING` / `NOT CONFIGURED`) + slide-over `IntegrationDetailDrawer` with health-check history and dependencies
 - [x] `Topbar` breadcrumb updated across workspaces (`AgentShield > <Workspace Label>`, displaying `AgentShield > Integrations & Environment` on `/integrations`)
 - [x] Mobile responsive polish (`<= 640px`, 375px–480px): stacked `.demo-banner` vertically with full-width readable message and lower tag badge; clamped `.topbar-popover` (`position: fixed`, `max-width: calc(100vw - 24px)`, vertical internal scroll) to prevent left/right viewport clipping; tightened compact mobile topbar control spacing so title truncation and all 5 header controls stay non-overlapping
-- [x] Production TypeScript check (`tsc --noEmit`) and Vite bundle build (`npm run build`) verified with zero errors
+- [x] Pre-backend frontend audit remediation pass (`docs/FINAL_FRONTEND_AUDIT.md`):
+  - Added missing responsive `.mobile-data-card`, `.mobile-data-card-header`, `.mobile-data-card-grid`, and `.mobile-data-field-label` CSS rules (`components.css`)
+  - Refactored `AppStateContext.tsx` to eliminate nested `setState` updaters and outer-variable mutation inside `setIntegrations` (StrictMode-safe) and prepared `AbortController`-managed async hydration (`hydrateWorkspaceState`) + loading/error fallbacks (`AppShell.tsx`) for `VITE_DATA_MODE=api`
+  - Strengthened `verifyAuditRecordsChain()` (`utils/hash.ts`) so tampering invalidates both the modified record and all downstream dependent records
+  - Fixed `DataTable` pagination reset on filter/search changes, `GlobalSearchModal` `focusId` navigation into `/agents`, `/policies`, and `/threats` drawers, agent ID suffix generation (`agt-XX`), and stale `DEMO_RECOMMENDATIONS` counts
+  - Added zero-dependency `npm run lint` (`tsc --noEmit && node scripts/lint-check.mjs`) and `npm run test` (`node scripts/run-tests.mjs`, `8/8` passing unit tests) alongside clean `npm run typecheck` and `npm run build` (`8.37s`, `2,459` modules)
 
 ## Demo Data Limitations & Remaining Work
 
