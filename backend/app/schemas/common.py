@@ -1,0 +1,121 @@
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
+
+
+class CamelCaseModel(BaseModel):
+    """Base Pydantic v2 schema emitting camelCase JSON compatible with frontend domain.ts."""
+
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        populate_by_name=True,
+        from_attributes=True,
+    )
+
+
+class DecisionType(StrEnum):
+    ALLOW = "ALLOW"
+    BLOCK = "BLOCK"
+    REVIEW = "REVIEW"
+
+
+class SeverityLevel(StrEnum):
+    CRITICAL = "CRITICAL"
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+
+
+class AgentStatus(StrEnum):
+    ACTIVE = "ACTIVE"
+    INACTIVE = "INACTIVE"
+    SUSPENDED = "SUSPENDED"
+    PENDING_VERIFICATION = "PENDING_VERIFICATION"
+
+
+class AgentIdentityStatus(StrEnum):
+    VERIFIED = "VERIFIED"
+    PENDING = "PENDING"
+    UNVERIFIED = "UNVERIFIED"
+
+
+class VerificationMethod(StrEnum):
+    SPIFFE_X509 = "SPIFFE_X509"
+    ED25519_KEY = "ED25519_KEY"
+    SIGNED_JWT = "SIGNED_JWT"
+
+
+class ThreatCategory(StrEnum):
+    DIRECT_PROMPT_INJECTION = "DIRECT_PROMPT_INJECTION"
+    INDIRECT_PROMPT_INJECTION = "INDIRECT_PROMPT_INJECTION"
+    UNAUTHORIZED_TOOL_INVOCATION = "UNAUTHORIZED_TOOL_INVOCATION"
+    SENSITIVE_DATA_EXPOSURE = "SENSITIVE_DATA_EXPOSURE"
+    SUSPICIOUS_EXECUTION_PATTERN = "SUSPICIOUS_EXECUTION_PATTERN"
+    PRIVILEGE_ESCALATION = "PRIVILEGE_ESCALATION"
+    MALICIOUS_TOOL_ARGUMENTS = "MALICIOUS_TOOL_ARGUMENTS"
+    IDENTITY_VERIFICATION_FAILURE = "IDENTITY_VERIFICATION_FAILURE"
+
+
+class ThreatTriageStatus(StrEnum):
+    OPEN = "OPEN"
+    INVESTIGATING = "INVESTIGATING"
+    RESOLVED = "RESOLVED"
+    CONTAINED = "CONTAINED"
+    DISMISSED = "DISMISSED"
+
+
+class TestRunStatus(StrEnum):
+    IDLE = "IDLE"
+    RUNNING = "RUNNING"
+    PASS = "PASS"
+    FAIL = "FAIL"
+    UNKNOWN = "UNKNOWN"
+    NOT_RUN = "NOT_RUN"
+
+
+class IntegrationConnectionStatus(StrEnum):
+    CONNECTED = "CONNECTED"
+    DISCONNECTED = "DISCONNECTED"
+    DEGRADED = "DEGRADED"
+    NOT_CONFIGURED = "NOT_CONFIGURED"
+    UNKNOWN = "UNKNOWN"
+    DISCONNECTED_DEMO = "DISCONNECTED_DEMO"
+    CONFIGURED_LOCAL = "CONFIGURED_LOCAL"
+    UNREACHABLE = "UNREACHABLE"
+
+
+class DeploymentEnvKey(StrEnum):
+    DEVELOPMENT = "development"
+    STAGING = "staging"
+    PRODUCTION = "production"
+
+
+class PolicyCategory(StrEnum):
+    TOOL_ACCESS = "TOOL_ACCESS"
+    DATA_EGRESS = "DATA_EGRESS"
+    HOST_PROTECTION = "HOST_PROTECTION"
+    INCIDENT_RESPONSE = "INCIDENT_RESPONSE"
+    IDENTITY_GUARD = "IDENTITY_GUARD"
+
+
+class ApprovalStatus(StrEnum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    EXPIRED = "EXPIRED"
+
+
+class DataSourceMode(StrEnum):
+    SIMULATED_DEMO = "SIMULATED_DEMO"
+    LIVE_BACKEND = "LIVE_BACKEND"
+
+
+class DataSourceMetaSchema(CamelCaseModel):
+    """Matches DataSourceMeta interface in frontend/src/types/domain.ts."""
+
+    mode: DataSourceMode = DataSourceMode.LIVE_BACKEND
+    label: str
+    disclaimer: str
+    last_updated: datetime
