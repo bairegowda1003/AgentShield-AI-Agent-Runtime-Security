@@ -1,11 +1,13 @@
 from datetime import datetime, timezone
+from pathlib import Path
 from time import perf_counter
 
 from sqlalchemy import inspect, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings
+from app.core.config import BACKEND_DIR, Settings
 from app.schemas.common import DataSourceMetaSchema, DataSourceMode
 from app.schemas.health import DatabaseHealthResponse, HealthResponse
 
@@ -15,14 +17,25 @@ def _utc_now() -> datetime:
 
 
 def _sanitized_db_target(settings: Settings) -> str:
-    """Return dialect + safe location/database name without leaking credentials."""
+    """Return a safe relative identifier/filename or credential-free remote target."""
     url = settings.resolved_database_url
     if url.startswith("sqlite:///"):
-        return url.removeprefix("sqlite:///")
-    if "@" in url:
-        scheme, tail = url.split("://", 1)
-        return f"{scheme}://{tail.split('@', 1)[1]}"
-    return url
+        raw_path = url.removeprefix("sqlite:///")
+        if raw_path == ":memory:" or raw_path.startswith("file::memory:"):
+            return ":memory:"
+        candidate = Path(raw_path).resolve()
+        try:
+            return candidate.relative_to(BACKEND_DIR).as_posix()
+        except ValueError:
+            return candidate.name
+
+    try:
+        parsed = make_url(url)
+        host_part = f"{parsed.host}:{parsed.port}" if parsed.port else (parsed.host or "localhost")
+        db_part = f"/{parsed.database}" if parsed.database else ""
+        return f"{parsed.drivername}://{host_part}{db_part}"
+    except Exception:
+        return "configured-database"
 
 
 def get_service_health(settings: Settings, started_at: float) -> HealthResponse:
