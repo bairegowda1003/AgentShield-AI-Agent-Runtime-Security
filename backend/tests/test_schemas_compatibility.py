@@ -37,6 +37,7 @@ def test_enums_match_frontend_domain_ts_values() -> None:
         "INACTIVE",
         "SUSPENDED",
         "PENDING_VERIFICATION",
+        "REVOKED",
     }
     assert {e.value for e in AgentIdentityStatus} == {"VERIFIED", "PENDING", "UNVERIFIED"}
     assert {e.value for e in ApprovalStatus} == {"PENDING", "APPROVED", "REJECTED", "EXPIRED"}

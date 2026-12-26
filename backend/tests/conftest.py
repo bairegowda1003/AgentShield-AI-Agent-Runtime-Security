@@ -10,6 +10,16 @@ from app.db.base import Base
 from app.db.session import build_engine, get_db
 from app.main import create_app
 from app.models.system_metadata import SystemMetadata
+from app.security.rate_limiter import challenge_rate_limiter, verify_rate_limiter
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiters() -> Generator[None, None, None]:
+    challenge_rate_limiter.reset()
+    verify_rate_limiter.reset()
+    yield
+    challenge_rate_limiter.reset()
+    verify_rate_limiter.reset()
 
 
 @pytest.fixture()
