@@ -33,6 +33,43 @@ class AgentStatus(StrEnum):
     INACTIVE = "INACTIVE"
     SUSPENDED = "SUSPENDED"
     PENDING_VERIFICATION = "PENDING_VERIFICATION"
+    REVOKED = "REVOKED"
+
+
+class RiskTier(StrEnum):
+    LOW = "LOW"
+    MODERATE = "MODERATE"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+
+class ChallengePurpose(StrEnum):
+    VERIFY_IDENTITY = "VERIFY_IDENTITY"
+    KEY_ROTATION = "KEY_ROTATION"
+
+
+class ChallengeStatus(StrEnum):
+    PENDING = "PENDING"
+    CONSUMED = "CONSUMED"
+    EXPIRED = "EXPIRED"
+    REJECTED = "REJECTED"
+
+
+class ToolAuthorizationStatus(StrEnum):
+    REQUESTED = "REQUESTED"
+    DENIED = "DENIED"
+    POLICY_GATED = "POLICY_GATED"
+
+
+class AgentLifecycleAction(StrEnum):
+    REGISTERED = "REGISTERED"
+    VERIFIED = "VERIFIED"
+    ACTIVATED = "ACTIVATED"
+    SUSPENDED = "SUSPENDED"
+    REVOKED = "REVOKED"
+    KEY_ROTATED = "KEY_ROTATED"
+    RECOVERY_KEY_ROTATED = "RECOVERY_KEY_ROTATED"
+    UPDATED = "UPDATED"
 
 
 class AgentIdentityStatus(StrEnum):
