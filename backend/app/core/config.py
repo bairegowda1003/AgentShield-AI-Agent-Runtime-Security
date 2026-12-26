@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import computed_field
+from pydantic import Field, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     ollama_base_url: str = "http://127.0.0.1:11434"
+    challenge_ttl_seconds: int = Field(default=120, ge=30, le=300)
+    challenge_max_attempts: int = Field(default=3, ge=1, le=10)
+    challenge_max_active_pending: int = Field(default=3, ge=1, le=10)
 
     @computed_field
     @property

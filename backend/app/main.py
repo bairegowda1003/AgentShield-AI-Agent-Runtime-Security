@@ -2,8 +2,11 @@ from contextlib import asynccontextmanager
 import logging
 from time import perf_counter
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, settings as default_settings
@@ -11,6 +14,50 @@ from app.core.logging import configure_logging
 from app.middleware.request_context import RequestContextMiddleware
 
 logger = logging.getLogger("agentshield.main")
+
+_SENSITIVE_INPUT_FIELDS = frozenset(
+    {
+        "publicKeyPem",
+        "public_key_pem",
+        "newPublicKeyPem",
+        "new_public_key_pem",
+        "privateKey",
+        "private_key",
+        "signature",
+        "oldSignature",
+        "old_signature",
+        "newSignature",
+        "new_signature",
+        "challenge",
+        "secret",
+        "password",
+        "token",
+    }
+)
+
+
+async def _sanitized_validation_handler(
+    _request: Request,
+    exc: RequestValidationError,
+) -> JSONResponse:
+    """Prevent echoing private keys, signatures, or challenges in HTTP 422 validation errors."""
+    sanitized_errors = []
+    for err in exc.errors():
+        cleaned = dict(err)
+        cleaned.pop("ctx", None)
+        loc_parts = {str(part) for part in err.get("loc", ())}
+        raw_input = err.get("input")
+        if (
+            loc_parts & _SENSITIVE_INPUT_FIELDS
+            or (isinstance(raw_input, str) and "PRIVATE KEY" in raw_input.upper())
+        ):
+            cleaned["input"] = "[REDACTED]"
+        sanitized_errors.append(cleaned)
+
+    return JSONResponse(
+        status_code=422,
+        content={"detail": jsonable_encoder(sanitized_errors)},
+    )
 
 
 def create_app(custom_settings: Settings | None = None) -> FastAPI:
@@ -41,6 +88,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     application.state.settings = app_settings
     application.state.started_at = perf_counter()
 
+    application.add_exception_handler(RequestValidationError, _sanitized_validation_handler)
     application.add_middleware(RequestContextMiddleware)
     application.add_middleware(
         CORSMiddleware,
