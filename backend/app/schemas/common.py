@@ -72,6 +72,58 @@ class AgentLifecycleAction(StrEnum):
     UPDATED = "UPDATED"
 
 
+class PolicyDecisionType(StrEnum):
+    ALLOW = "ALLOW"
+    DENY = "DENY"
+    REQUIRE_APPROVAL = "REQUIRE_APPROVAL"
+
+
+class PolicyLifecycleStatus(StrEnum):
+    DRAFT = "DRAFT"
+    ACTIVE = "ACTIVE"
+    INACTIVE = "INACTIVE"
+
+
+class PolicyAssignmentStatus(StrEnum):
+    ACTIVE = "ACTIVE"
+    REVOKED = "REVOKED"
+
+
+class ToolGrantStatus(StrEnum):
+    AUTHORIZED = "AUTHORIZED"
+    REVOKED = "REVOKED"
+    EXPIRED = "EXPIRED"
+
+
+class SupportedToolAction(StrEnum):
+    READ = "READ"
+    SEARCH = "SEARCH"
+    QUERY = "QUERY"
+    EXPORT = "EXPORT"
+    SEND = "SEND"
+    WRITE = "WRITE"
+    EXECUTE = "EXECUTE"
+    DELETE = "DELETE"
+    QUARANTINE = "QUARANTINE"
+
+
+class RuleConditionOperator(StrEnum):
+    EQUALS = "EQUALS"
+    NOT_EQUALS = "NOT_EQUALS"
+    IN = "IN"
+    NOT_IN = "NOT_IN"
+    STARTS_WITH = "STARTS_WITH"
+
+
+class RuleConditionField(StrEnum):
+    AGENT_RISK_TIER = "agent.riskTier"
+    AGENT_DEPARTMENT = "agent.department"
+    AGENT_MODEL_PROVIDER = "agent.modelProvider"
+    REQUEST_ENVIRONMENT = "request.environment"
+    REQUEST_SENSITIVITY = "request.sensitivity"
+    REQUEST_IMPACT_LEVEL = "request.impactLevel"
+
+
 class AgentIdentityStatus(StrEnum):
     VERIFIED = "VERIFIED"
     PENDING = "PENDING"

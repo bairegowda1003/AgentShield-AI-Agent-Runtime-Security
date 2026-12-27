@@ -64,7 +64,7 @@ def test_alembic_0002_upgrade_downgrade_roundtrip(tmp_path: Path, monkeypatch) -
     alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
 
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, "20261226_0002")
     with sqlite3.connect(temp_db) as conn:
         tables = {
             r[0]
@@ -94,7 +94,7 @@ def test_alembic_0002_upgrade_downgrade_roundtrip(tmp_path: Path, monkeypatch) -
         assert "system_metadata" in tables_after_down
         assert "agents" not in tables_after_down
 
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, "20261226_0002")
     with sqlite3.connect(temp_db) as conn:
         rev_final = conn.execute("SELECT version_num FROM alembic_version").fetchone()
         assert rev_final == ("20261226_0002",)

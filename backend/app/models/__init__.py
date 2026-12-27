@@ -4,6 +4,12 @@ from app.models.agent import (
     AgentLifecycleEvent,
     AgentTool,
 )
+from app.models.policy import (
+    PolicyAssignment,
+    PolicyDecision,
+    SecurityPolicy,
+    ToolAuthorization,
+)
 from app.models.system_metadata import SystemMetadata
 
 __all__ = [
@@ -11,5 +17,9 @@ __all__ = [
     "AgentIdentityChallenge",
     "AgentLifecycleEvent",
     "AgentTool",
+    "PolicyAssignment",
+    "PolicyDecision",
+    "SecurityPolicy",
     "SystemMetadata",
+    "ToolAuthorization",
 ]
