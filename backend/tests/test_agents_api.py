@@ -1,5 +1,7 @@
 import base64
+from datetime import datetime
 
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
@@ -9,7 +11,12 @@ from cryptography.hazmat.primitives.serialization import (
 )
 from fastapi.testclient import TestClient
 
+from app.security.ed25519_identity import (
+    build_rotation_bind_message,
+    parse_and_canonicalize_ed25519_public_key,
+)
 from app.security.operator_auth import OperatorPrincipal, require_operator_admin
+from app.security.rate_limiter import challenge_rate_limiter
 
 
 def _gen_keypair_pem() -> tuple[Ed25519PrivateKey, str, str]:
@@ -235,3 +242,260 @@ def test_challenge_rate_limit_and_active_pending_cap_protect_availability(
     capped = client.post(f"/api/v1/agents/{agent_id}/challenge")
     assert capped.status_code == 429
     assert "Retry-After" in capped.headers
+
+
+def test_http_rate_limiters_trigger_429_and_random_ids_stay_bounded(
+    client: TestClient,
+) -> None:
+    priv, pub_pem, _ = _gen_keypair_pem()
+    created = client.post("/api/v1/agents", json=_base_payload("rate-limit-agent", pub_pem)).json()
+    agent_id = created["id"]
+
+    # Consume 5 challenges sequentially (via valid verify) so DB 3-pending limit is never hit,
+    # directly triggering challenge_rate_limiter's 5/60s cap on the 6th POST /challenge.
+    for _ in range(5):
+        c_res = client.post(f"/api/v1/agents/{agent_id}/challenge")
+        assert c_res.status_code == 201
+        ch = c_res.json()
+        v_res = client.post(
+            f"/api/v1/agents/{agent_id}/verify",
+            json={
+                "challengeId": ch["challengeId"],
+                "challenge": ch["challenge"],
+                "signature": _sign(priv, ch["challenge"]),
+            },
+        )
+        assert v_res.status_code == 200
+
+    limited_ch = client.post(f"/api/v1/agents/{agent_id}/challenge")
+    assert limited_ch.status_code == 429
+    assert int(limited_ch.headers["Retry-After"]) >= 1
+
+    # Verify rate limiter triggers HTTP 429 on 11th request within 60s (5 verify calls above + 5 more = 10)
+    for _ in range(5):
+        r = client.post(
+            f"/api/v1/agents/{agent_id}/verify",
+            json={
+                "challengeId": "chl_00000000000000000000000000000000",
+                "challenge": "agentshield:v1:invalid-challenge-payload",
+                "signature": "AAAA" * 16,
+            },
+        )
+        assert r.status_code == 404
+
+    limited_verify = client.post(
+        f"/api/v1/agents/{agent_id}/verify",
+        json={
+            "challengeId": "chl_00000000000000000000000000000000",
+            "challenge": "agentshield:v1:invalid-challenge-payload",
+            "signature": "AAAA" * 16,
+        },
+    )
+    assert limited_verify.status_code == 429
+    assert int(limited_verify.headers["Retry-After"]) >= 1
+
+    # Flooding unknown random agent IDs respects max_buckets bound cleanly
+    original_max = challenge_rate_limiter.max_buckets
+    challenge_rate_limiter.max_buckets = 12
+    try:
+        for idx in range(25):
+            client.post(f"/api/v1/agents/agt_random_nonexistent_{idx:04d}/challenge")
+        assert challenge_rate_limiter.bucket_count <= 12
+    finally:
+        challenge_rate_limiter.max_buckets = original_max
+
+
+def test_patch_metadata_validation_whitespace_rejection_and_scope_limits(
+    client: TestClient,
+) -> None:
+    _, pub_pem, _ = _gen_keypair_pem()
+
+    # Non-Ed25519 keys (RSA and ECDSA) rejected on POST /agents (422)
+    rsa_pem = rsa.generate_private_key(65537, 2048).public_key().public_bytes(
+        Encoding.PEM, PublicFormat.SubjectPublicKeyInfo
+    ).decode("ascii")
+    ec_pem = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+        Encoding.PEM, PublicFormat.SubjectPublicKeyInfo
+    ).decode("ascii")
+    for non_ed_pem in (rsa_pem, ec_pem):
+        bad_key_payload = _base_payload("non-ed25519-agent", non_ed_pem)
+        assert client.post("/api/v1/agents", json=bad_key_payload).status_code == 422
+
+    # Oversized permission scope (>120 chars packed onto 1 tool) explicitly rejected (422), never truncated
+    oversized_post = _base_payload("oversized-scope-agent", pub_pem)
+    oversized_post["assignedTools"] = ["web_search"]
+    oversized_post["requestedPermissions"] = ["scope:alpha_" + "x" * 55, "scope:beta_" + "y" * 55]
+    assert client.post("/api/v1/agents", json=oversized_post).status_code == 422
+
+    # Valid registration
+    created = client.post("/api/v1/agents", json=_base_payload("patch-target-agent", pub_pem)).json()
+    agent_id = created["id"]
+
+    # Whitespace-only PATCH values must be rejected (422) on all required metadata text fields
+    for field in ("name", "owner", "department", "purpose", "permissionsSummary"):
+        ws_resp = client.patch(f"/api/v1/agents/{agent_id}", json={field: "          "})
+        assert ws_resp.status_code == 422
+
+    # Spoofed/extra immutable fields rejected on PATCH (422)
+    for forbidden_patch in ({"identityVerified": True}, {"publicKeyPem": pub_pem}, {"status": "ACTIVE"}):
+        assert client.patch(f"/api/v1/agents/{agent_id}", json=forbidden_patch).status_code == 422
+
+    # Oversized PATCH permission scope rejected explicitly (422)
+    assert (
+        client.patch(
+            f"/api/v1/agents/{agent_id}",
+            json={
+                "assignedTools": ["web_search"],
+                "requestedPermissions": ["scope:one_" + "a" * 55, "scope:two_" + "b" * 55],
+            },
+        ).status_code
+        == 422
+    )
+
+    # Valid PATCH succeeds and preserves REQUESTED authorization status on tools
+    patch_ok = client.patch(
+        f"/api/v1/agents/{agent_id}",
+        json={
+            "name": "  Updated Agent Display  ",
+            "owner": "  Arjun Menon ",
+            "assignedTools": ["web_search", "siem_query"],
+            "requestedPermissions": ["search:public_web", "siem:telemetry_read"],
+            "permissionsSummary": "  Updated read-only telemetry scope.  ",
+        },
+    )
+    assert patch_ok.status_code == 200
+    body = patch_ok.json()
+    assert body["name"] == "Updated Agent Display"
+    assert body["owner"] == "Arjun Menon"
+    assert body["permissionsSummary"] == "Updated read-only telemetry scope."
+    assert body["assignedTools"] == ["web_search", "siem_query"]
+
+    detail = client.get(f"/api/v1/agents/{agent_id}").json()
+    assert all(t["authorizationStatus"] == "REQUESTED" for t in detail["toolManifest"])
+
+    # Revoked agent rejects PATCH with 409
+    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
+        operator_id="test-sec-admin",
+        role="ADMIN",
+    )
+    try:
+        assert (
+            client.post(
+                f"/api/v1/agents/{agent_id}/revoke",
+                json={"reason": "Revoke prior to PATCH block check"},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.patch(f"/api/v1/agents/{agent_id}", json={"name": "Blocked Edit"}).status_code
+            == 409
+        )
+    finally:
+        client.app.dependency_overrides.pop(require_operator_admin, None)
+
+
+def test_http_key_rotation_requires_valid_old_and_new_signatures(
+    client: TestClient,
+) -> None:
+    old_priv, old_pem, _ = _gen_keypair_pem()
+    new_priv, new_pem, _ = _gen_keypair_pem()
+    wrong_priv, _, _ = _gen_keypair_pem()
+
+    created = client.post("/api/v1/agents", json=_base_payload("http-rotate-agent", old_pem)).json()
+    agent_id = created["id"]
+
+    # Activate first via challenge-response
+    ch_verify = client.post(f"/api/v1/agents/{agent_id}/challenge").json()
+    assert (
+        client.post(
+            f"/api/v1/agents/{agent_id}/verify",
+            json={
+                "challengeId": ch_verify["challengeId"],
+                "challenge": ch_verify["challenge"],
+                "signature": _sign(old_priv, ch_verify["challenge"]),
+            },
+        ).status_code
+        == 200
+    )
+
+    rot_ch = client.post(
+        f"/api/v1/agents/{agent_id}/challenge",
+        json={"purpose": "KEY_ROTATION"},
+    ).json()
+    _, _, new_fp = parse_and_canonicalize_ed25519_public_key(new_pem)
+    bind_msg = build_rotation_bind_message(
+        challenge_id=rot_ch["challengeId"],
+        agent_id=agent_id,
+        previous_fingerprint=created["identityFingerprint"],
+        new_fingerprint=new_fp,
+        issued_at=datetime.fromisoformat(rot_ch["issuedAt"]),
+        expires_at=datetime.fromisoformat(rot_ch["expiresAt"]),
+    )
+
+    # Attempt 1: incorrect oldSignature -> 401 and existing key untouched
+    bad_old = client.post(
+        f"/api/v1/agents/{agent_id}/rotate-key",
+        json={
+            "challengeId": rot_ch["challengeId"],
+            "challenge": rot_ch["challenge"],
+            "oldSignature": _sign(wrong_priv, rot_ch["challenge"]),
+            "newPublicKeyPem": new_pem,
+            "newSignature": _sign(new_priv, bind_msg),
+        },
+    )
+    assert bad_old.status_code == 401
+    assert client.get(f"/api/v1/agents/{agent_id}").json()["identityFingerprint"] == created["identityFingerprint"]
+
+    # Attempt 2: incorrect newSignature -> 401 and existing key untouched
+    bad_new = client.post(
+        f"/api/v1/agents/{agent_id}/rotate-key",
+        json={
+            "challengeId": rot_ch["challengeId"],
+            "challenge": rot_ch["challenge"],
+            "oldSignature": _sign(old_priv, rot_ch["challenge"]),
+            "newPublicKeyPem": new_pem,
+            "newSignature": _sign(wrong_priv, bind_msg),
+        },
+    )
+    assert bad_new.status_code == 401
+    assert client.get(f"/api/v1/agents/{agent_id}").json()["identityFingerprint"] == created["identityFingerprint"]
+
+    # Attempt 3: valid dual signatures succeed -> 200 and new key becomes authoritative
+    ok_rot = client.post(
+        f"/api/v1/agents/{agent_id}/rotate-key",
+        json={
+            "challengeId": rot_ch["challengeId"],
+            "challenge": rot_ch["challenge"],
+            "oldSignature": _sign(old_priv, rot_ch["challenge"]),
+            "newPublicKeyPem": new_pem,
+            "newSignature": _sign(new_priv, bind_msg),
+        },
+    )
+    assert ok_rot.status_code == 200
+    assert ok_rot.json()["identityFingerprint"] == new_fp
+    assert client.get(f"/api/v1/agents/{agent_id}").json()["identityFingerprint"] == new_fp
+
+    # Old key is no longer accepted on follow-up challenge; new key verifies cleanly
+    follow_ch = client.post(f"/api/v1/agents/{agent_id}/challenge").json()
+    assert (
+        client.post(
+            f"/api/v1/agents/{agent_id}/verify",
+            json={
+                "challengeId": follow_ch["challengeId"],
+                "challenge": follow_ch["challenge"],
+                "signature": _sign(old_priv, follow_ch["challenge"]),
+            },
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            f"/api/v1/agents/{agent_id}/verify",
+            json={
+                "challengeId": follow_ch["challengeId"],
+                "challenge": follow_ch["challenge"],
+                "signature": _sign(new_priv, follow_ch["challenge"]),
+            },
+        ).status_code
+        == 200
+    )

@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import re
 
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import HTTPException
@@ -25,6 +26,7 @@ from app.security.ed25519_identity import (
     to_canonical_utc,
 )
 from app.security.identity_guard import verify_agent_identity_for_execution
+from app.security.rate_limiter import SlidingWindowRateLimiter
 from app.services import agent_service
 
 
@@ -320,3 +322,117 @@ def test_dual_proof_key_rotation_and_lifecycle_execution_gate(
             actor="sec-admin",
         )
     assert rec_revoked.value.status_code == 409
+
+
+def test_rejects_rsa_and_ecdsa_public_keys_cleanly() -> None:
+    rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    rsa_pem = rsa_key.public_key().public_bytes(
+        Encoding.PEM, PublicFormat.SubjectPublicKeyInfo
+    ).decode("ascii")
+    with pytest.raises(ValueError, match="Ed25519"):
+        parse_and_canonicalize_ed25519_public_key(rsa_pem)
+
+    ec_key = ec.generate_private_key(ec.SECP256R1())
+    ec_pem = ec_key.public_key().public_bytes(
+        Encoding.PEM, PublicFormat.SubjectPublicKeyInfo
+    ).decode("ascii")
+    with pytest.raises(ValueError, match="Ed25519"):
+        parse_and_canonicalize_ed25519_public_key(ec_pem)
+
+
+def test_wrong_old_signature_in_key_rotation_preserves_existing_key(
+    db_session: Session,
+    test_settings: Settings,
+) -> None:
+    old_priv, old_pem = _new_keypair()
+    new_priv, new_pem = _new_keypair()
+    attacker_priv, _ = _new_keypair()
+
+    created = _register_sample(db_session, "old-sig-preserve-agent", old_pem)
+    ch1 = agent_service.create_agent_challenge(db_session, test_settings, created.id)
+    verified = agent_service.verify_agent_challenge(
+        db_session,
+        created.id,
+        AgentVerifyRequest(
+            challenge_id=ch1.challenge_id,
+            challenge=ch1.challenge,
+            signature=_sign_b64(old_priv, ch1.challenge),
+        ),
+    )
+
+    rot_ch = agent_service.create_agent_challenge(
+        db_session,
+        test_settings,
+        created.id,
+        purpose=ChallengePurpose.KEY_ROTATION,
+    )
+    _, _, new_fp = parse_and_canonicalize_ed25519_public_key(new_pem)
+    bind_msg = build_rotation_bind_message(
+        challenge_id=rot_ch.challenge_id,
+        agent_id=created.id,
+        previous_fingerprint=verified.identity_fingerprint,
+        new_fingerprint=new_fp,
+        issued_at=rot_ch.issued_at,
+        expires_at=rot_ch.expires_at,
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        agent_service.rotate_agent_key(
+            db_session,
+            created.id,
+            AgentRotateKeyRequest(
+                challenge_id=rot_ch.challenge_id,
+                challenge=rot_ch.challenge,
+                old_signature=_sign_b64(attacker_priv, rot_ch.challenge),
+                new_public_key_pem=new_pem,
+                new_signature=_sign_b64(new_priv, bind_msg),
+            ),
+        )
+    assert exc_info.value.status_code == 401
+    persisted = db_session.get(Agent, created.id)
+    assert persisted is not None
+    assert persisted.identity_fingerprint == verified.identity_fingerprint
+    assert persisted.public_key_pem == verified.public_key_pem
+
+
+def test_rate_limiter_bounded_storage_cleanup_and_active_window_preservation() -> None:
+    limiter = SlidingWindowRateLimiter(
+        max_requests=2,
+        window_seconds=60,
+        action_label="test limiter",
+        max_buckets=4,
+    )
+
+    # Exhaust an active bucket for real key
+    limiter.enforce("127.0.0.1:real-agent", now=100.0)
+    limiter.enforce("127.0.0.1:real-agent", now=105.0)
+    with pytest.raises(HTTPException) as active_exc:
+        limiter.enforce("127.0.0.1:real-agent", now=106.0)
+    assert active_exc.value.status_code == 429
+    assert "Retry-After" in active_exc.value.headers
+
+    # Fill remaining capacity with random unknown keys (up to max_buckets=4)
+    limiter.enforce("127.0.0.1:rand-1", now=110.0)
+    limiter.enforce("127.0.0.1:rand-2", now=110.0)
+    limiter.enforce("127.0.0.1:rand-3", now=110.0)
+    assert limiter.bucket_count == 4
+
+    # Further random IDs cannot grow _buckets or evict active window
+    with pytest.raises(HTTPException) as sat_exc:
+        limiter.enforce("127.0.0.1:rand-overflow", now=115.0)
+    assert sat_exc.value.status_code == 429
+    assert limiter.bucket_count == 4
+
+    # Running cleanup before expiry cannot reset the active rate-limited key
+    removed_early = limiter.cleanup_expired(now=120.0)
+    assert removed_early == 0
+    with pytest.raises(HTTPException) as still_blocked:
+        limiter.enforce("127.0.0.1:real-agent", now=125.0)
+    assert still_blocked.value.status_code == 429
+
+    # Once real-agent expires (100+60=160, 105+60=165), rand buckets expire at 170 and cleanup removes them
+    removed_after = limiter.cleanup_expired(now=175.0)
+    assert removed_after == 4
+    assert limiter.bucket_count == 0
+    limiter.enforce("127.0.0.1:real-agent", now=176.0)
+    assert limiter.bucket_count == 1
