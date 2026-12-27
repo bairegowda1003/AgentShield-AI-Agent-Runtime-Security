@@ -26,6 +26,7 @@ from app.schemas.agent import (
     AgentUpdateRequest,
     AgentVerifyRequest,
     ChallengeResponse,
+    compute_tool_scope_assignments,
 )
 from app.schemas.common import (
     AgentIdentityStatus,
@@ -69,29 +70,27 @@ def _build_tool_rows(
     requested_permissions: list[str],
 ) -> list[AgentTool]:
     """
-    Persist requested tool manifests as REQUESTED only.
+    Persist requested tool manifests as REQUESTED only without silent truncation.
     Registration never grants runtime tool authorization automatically.
     """
-    rows: list[AgentTool] = []
-    total_tools = len(assigned_tools)
-    for idx, tool_name in enumerate(assigned_tools):
-        if idx == 0 and len(requested_permissions) > total_tools:
-            extras = [requested_permissions[0], *requested_permissions[total_tools:]]
-            scope_value = ", ".join(extras)
-        elif idx < len(requested_permissions):
-            scope_value = requested_permissions[idx]
-        else:
-            scope_value = ""
-        rows.append(
-            AgentTool(
-                id=generate_entity_id("tool"),
-                agent_id=agent_id,
-                tool_name=tool_name,
-                permission_scope=scope_value[:120],
-                authorization_status=ToolAuthorizationStatus.REQUESTED.value,
-            )
+    try:
+        assignments = compute_tool_scope_assignments(assigned_tools, requested_permissions)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    return [
+        AgentTool(
+            id=generate_entity_id("tool"),
+            agent_id=agent_id,
+            tool_name=tool_name,
+            permission_scope=scope_value,
+            authorization_status=ToolAuthorizationStatus.REQUESTED.value,
         )
-    return rows
+        for tool_name, scope_value in assignments
+    ]
 
 
 def to_agent_response(agent: Agent) -> AgentResponse:
@@ -904,6 +903,7 @@ def suspend_agent(db: Session, agent_id: str, *, reason: str, actor: str) -> Age
             AgentIdentityChallenge.status == ChallengeStatus.PENDING.value,
         )
         .values(status=ChallengeStatus.EXPIRED.value)
+        .execution_options(synchronize_session=False)
     )
     _append_lifecycle_event(
         db,
@@ -915,6 +915,7 @@ def suspend_agent(db: Session, agent_id: str, *, reason: str, actor: str) -> Age
         actor=actor,
     )
     db.commit()
+    db.expire_all()
     return to_agent_response(_get_agent_or_404(db, agent.id))
 
 
@@ -977,6 +978,7 @@ def revoke_agent(db: Session, agent_id: str, *, reason: str, actor: str) -> Agen
             AgentIdentityChallenge.status == ChallengeStatus.PENDING.value,
         )
         .values(status=ChallengeStatus.EXPIRED.value)
+        .execution_options(synchronize_session=False)
     )
     _append_lifecycle_event(
         db,
@@ -988,6 +990,7 @@ def revoke_agent(db: Session, agent_id: str, *, reason: str, actor: str) -> Agen
         actor=actor,
     )
     db.commit()
+    db.expire_all()
     return to_agent_response(_get_agent_or_404(db, agent.id))
 
 
@@ -1039,6 +1042,7 @@ def recovery_rotate_agent_key(
             AgentIdentityChallenge.status == ChallengeStatus.PENDING.value,
         )
         .values(status=ChallengeStatus.EXPIRED.value)
+        .execution_options(synchronize_session=False)
     )
     _append_lifecycle_event(
         db,
@@ -1052,6 +1056,7 @@ def recovery_rotate_agent_key(
 
     try:
         db.commit()
+        db.expire_all()
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(

@@ -2,7 +2,7 @@ from datetime import datetime
 import re
 from urllib.parse import urlparse
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 from app.schemas.common import (
@@ -19,6 +19,37 @@ from app.security.ed25519_identity import parse_and_canonicalize_ed25519_public_
 SLUG_PATTERN = re.compile(r"^[a-z0-9-]+$")
 TOOL_PATTERN = re.compile(r"^[a-z0-9_:-]+$")
 SCOPE_PATTERN = re.compile(r"^[a-z0-9_:*.-]+$")
+MAX_PERMISSION_SCOPE_LENGTH = 120
+
+
+def compute_tool_scope_assignments(
+    assigned_tools: list[str],
+    requested_permissions: list[str],
+) -> list[tuple[str, str]]:
+    """
+    Map requested permissions across assigned tools deterministically and reject any
+    combined scope string exceeding the persistent column bound (120 chars) instead of
+    truncating silently.
+    """
+    assignments: list[tuple[str, str]] = []
+    total_tools = len(assigned_tools)
+    for idx, tool_name in enumerate(assigned_tools):
+        if idx == 0 and len(requested_permissions) > total_tools:
+            extras = [requested_permissions[0], *requested_permissions[total_tools:]]
+            scope_value = ", ".join(extras)
+        elif idx < len(requested_permissions):
+            scope_value = requested_permissions[idx]
+        else:
+            scope_value = ""
+
+        if len(scope_value) > MAX_PERMISSION_SCOPE_LENGTH:
+            raise ValueError(
+                f"Assigned permission scope for tool '{tool_name}' exceeds "
+                f"{MAX_PERMISSION_SCOPE_LENGTH} characters ({len(scope_value)} given); "
+                "use shorter scopes or bind additional tools."
+            )
+        assignments.append((tool_name, scope_value))
+    return assignments
 
 
 class StrictRequestModel(CamelCaseModel):
@@ -67,13 +98,24 @@ class AgentRegisterRequest(StrictRequestModel):
     permissions_summary: str = Field(min_length=8, max_length=500)
     risk_tier: RiskTier = RiskTier.MODERATE
 
-    @field_validator("name", "purpose", "owner", "department", "model_provider", "model_name", "permissions_summary")
+    @field_validator(
+        "name",
+        "purpose",
+        "owner",
+        "department",
+        "model_provider",
+        "model_name",
+        "permissions_summary",
+        mode="before",
+    )
     @classmethod
-    def _strip_text(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("Field cannot be blank.")
-        return cleaned
+    def _strip_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            cleaned = value.strip()
+            if not cleaned:
+                raise ValueError("Field cannot be blank or whitespace-only.")
+            return cleaned
+        return value
 
     @field_validator("slug")
     @classmethod
@@ -128,12 +170,19 @@ class AgentRegisterRequest(StrictRequestModel):
             scope = raw.strip().lower()
             if not SCOPE_PATTERN.fullmatch(scope):
                 raise ValueError(f"Invalid permission scope '{raw}'.")
+            if len(scope) > MAX_PERMISSION_SCOPE_LENGTH:
+                raise ValueError(
+                    f"Permission scope '{scope}' exceeds {MAX_PERMISSION_SCOPE_LENGTH} characters."
+                )
             if scope not in seen:
                 seen.add(scope)
                 normalized.append(scope)
-        if len(", ".join(normalized)) > 500:
-            raise ValueError("Combined requested permissions exceed storage bounds.")
         return normalized
+
+    @model_validator(mode="after")
+    def _validate_tool_permission_fit(self) -> "AgentRegisterRequest":
+        compute_tool_scope_assignments(self.assigned_tools, self.requested_permissions)
+        return self
 
 
 class AgentUpdateRequest(StrictRequestModel):
@@ -148,6 +197,27 @@ class AgentUpdateRequest(StrictRequestModel):
     requested_permissions: list[str] | None = Field(default=None, min_length=1, max_length=30)
     permissions_summary: str | None = Field(default=None, min_length=8, max_length=500)
     risk_tier: RiskTier | None = None
+
+    @field_validator(
+        "name",
+        "purpose",
+        "owner",
+        "department",
+        "model_provider",
+        "model_name",
+        "permissions_summary",
+        mode="before",
+    )
+    @classmethod
+    def _strip_optional_text(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            cleaned = value.strip()
+            if not cleaned:
+                raise ValueError("Field cannot be blank or whitespace-only.")
+            return cleaned
+        return value
 
     @field_validator("endpoint")
     @classmethod
@@ -167,6 +237,12 @@ class AgentUpdateRequest(StrictRequestModel):
         if items is None:
             return None
         return AgentRegisterRequest._validate_permissions(items)
+
+    @model_validator(mode="after")
+    def _validate_tool_permission_fit(self) -> "AgentUpdateRequest":
+        if self.assigned_tools is not None and self.requested_permissions is not None:
+            compute_tool_scope_assignments(self.assigned_tools, self.requested_permissions)
+        return self
 
 
 class ChallengeCreateRequest(StrictRequestModel):
