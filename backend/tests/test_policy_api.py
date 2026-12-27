@@ -1,0 +1,212 @@
+import base64
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from fastapi.testclient import TestClient
+
+from app.security.operator_auth import OperatorPrincipal, require_operator_admin
+
+
+def _register_and_verify_via_api(client: TestClient, slug: str) -> tuple[str, str]:
+    priv = Ed25519PrivateKey.generate()
+    pub_pem = priv.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode("ascii")
+
+    reg = client.post(
+        "/api/v1/agents",
+        json={
+            "name": f"API Policy Agent {slug}",
+            "slug": slug,
+            "purpose": "Verify policy management and PDP API contracts.",
+            "owner": "Priya Nair",
+            "department": "Platform Security",
+            "modelProvider": "Ollama",
+            "modelName": "llama3.2:1b",
+            "verificationMethod": "ED25519_KEY",
+            "publicKeyPem": pub_pem,
+            "assignedTools": ["web_search", "export_csv_report"],
+            "requestedPermissions": ["search:public_web", "egress:csv_review_gated"],
+            "permissionsSummary": "Public search and gated CSV exports.",
+            "riskTier": "MODERATE",
+        },
+    )
+    assert reg.status_code == 201
+    agent = reg.json()
+
+    ch = client.post(f"/api/v1/agents/{agent['id']}/challenge").json()
+    sig = base64.b64encode(priv.sign(ch["challenge"].encode("utf-8"))).decode("ascii")
+    ver = client.post(
+        f"/api/v1/agents/{agent['id']}/verify",
+        json={"challengeId": ch["challengeId"], "challenge": ch["challenge"], "signature": sig},
+    )
+    assert ver.status_code == 200
+    return agent["id"], agent["identityFingerprint"]
+
+
+def _valid_policy_payload(policy_key: str, agent_slug: str) -> dict:
+    return {
+        "policyKey": policy_key,
+        "name": "Scoped Public Search Policy",
+        "description": "Allow verified agent to query public docs and block confidential dumps.",
+        "priority": 10,
+        "policyDefinition": {
+            "schemaVersion": "1.0",
+            "rules": [
+                {
+                    "ruleId": "allow-docs-search",
+                    "effect": "ALLOW",
+                    "description": "Allow SEARCH and READ on docs/public/",
+                    "agents": [agent_slug],
+                    "tools": ["web_search"],
+                    "actions": ["SEARCH", "READ"],
+                    "resources": ["docs/public/"],
+                    "scopes": ["search:public_web"],
+                }
+            ],
+        },
+    }
+
+
+def test_policy_and_tool_management_routes_fail_closed_501_without_operator_auth(
+    client: TestClient,
+) -> None:
+    agent_id, _ = _register_and_verify_via_api(client, "mgmt-auth-agent")
+
+    unauth_calls = [
+        ("POST", "/api/v1/policies", _valid_policy_payload("pol-unauth", "mgmt-auth-agent")),
+        ("GET", "/api/v1/policies", None),
+        ("GET", "/api/v1/policies/pol_dummy", None),
+        ("PATCH", "/api/v1/policies/pol_dummy", {"name": "Blocked Patch"}),
+        ("POST", "/api/v1/policies/pol_dummy/activate", None),
+        ("POST", "/api/v1/policies/pol_dummy/deactivate", None),
+        ("POST", "/api/v1/policies/pol_dummy/assignments", {"agentId": agent_id}),
+        ("GET", "/api/v1/policies/pol_dummy/assignments", None),
+        (
+            "POST",
+            f"/api/v1/agents/{agent_id}/tools/web_search/authorize",
+            {"permissionScopes": ["search:public_web"]},
+        ),
+        ("GET", f"/api/v1/agents/{agent_id}/tools", None),
+        (
+            "POST",
+            f"/api/v1/agents/{agent_id}/tools/web_search/revoke",
+            {"reason": "Unauthenticated revoke probe"},
+        ),
+    ]
+
+    for method, path, body in unauth_calls:
+        res = client.request(method, path, json=body)
+        assert res.status_code == 501, f"Expected 501 for {method} {path}, got {res.status_code}"
+
+
+def test_policy_api_end_to_end_management_evaluation_validation_and_audit(
+    client: TestClient,
+) -> None:
+    agent_id, fingerprint = _register_and_verify_via_api(client, "api-e2e-agent")
+
+    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
+        operator_id="admin-op-01",
+        role="ADMIN",
+    )
+    try:
+        # Validation checks (wildcards, unsupported actions, extra fields)
+        bad_wildcard = _valid_policy_payload("bad-wild", "api-e2e-agent")
+        bad_wildcard["policyDefinition"]["rules"][0]["tools"] = ["*"]
+        assert client.post("/api/v1/policies", json=bad_wildcard).status_code == 422
+
+        bad_action = _valid_policy_payload("bad-act", "api-e2e-agent")
+        bad_action["policyDefinition"]["rules"][0]["actions"] = ["SHELL_EXEC"]
+        assert client.post("/api/v1/policies", json=bad_action).status_code == 422
+
+        # Create policy (INACTIVE v1)
+        create_res = client.post(
+            "/api/v1/policies",
+            json=_valid_policy_payload("e2e-search-policy", "api-e2e-agent"),
+        )
+        assert create_res.status_code == 201
+        pol = create_res.json()
+        assert pol["status"] == "INACTIVE"
+        assert pol["version"] == 1
+        assert pol["policyKey"] == "e2e-search-policy"
+
+        # Duplicate policyKey -> 409
+        dup_res = client.post(
+            "/api/v1/policies",
+            json=_valid_policy_payload("e2e-search-policy", "api-e2e-agent"),
+        )
+        assert dup_res.status_code == 409
+
+        # List, Get, Patch (v2), Activate, Assign
+        assert len(client.get("/api/v1/policies").json()) == 1
+        assert client.get(f"/api/v1/policies/{pol['id']}").status_code == 200
+
+        patch_res = client.patch(
+            f"/api/v1/policies/{pol['id']}",
+            json={"priority": 5, "description": "Updated high-priority deterministic search policy."},
+        )
+        assert patch_res.status_code == 200
+        assert patch_res.json()["version"] == 2
+        assert patch_res.json()["priority"] == 5
+
+        act_res = client.post(f"/api/v1/policies/{pol['id']}/activate")
+        assert act_res.status_code == 200
+        assert act_res.json()["status"] == "ACTIVE"
+
+        assign_res = client.post(
+            f"/api/v1/policies/{pol['id']}/assignments",
+            json={"agentId": agent_id},
+        )
+        assert assign_res.status_code == 201
+        assert len(client.get(f"/api/v1/policies/{pol['id']}/assignments").json()) == 1
+
+        # Authorize tool explicitly
+        tools_before = client.get(f"/api/v1/agents/{agent_id}/tools").json()
+        web_search_tool = next(t for t in tools_before if t["toolName"] == "web_search")
+        assert web_search_tool["manifestStatus"] == "REQUESTED"
+        assert web_search_tool["authorization"] is None
+
+        auth_res = client.post(
+            f"/api/v1/agents/{agent_id}/tools/{web_search_tool['toolId']}/authorize",
+            json={"permissionScopes": ["search:public_web"]},
+        )
+        assert auth_res.status_code == 200
+        assert auth_res.json()["authorizationStatus"] == "AUTHORIZED"
+        assert auth_res.json()["grantedBy"] == "admin-op-01"
+
+        # Evaluate via HTTP POST /api/v1/policy/evaluate -> ALLOW
+        eval_res = client.post(
+            "/api/v1/policy/evaluate",
+            headers={"X-Request-ID": "req-http-e2e-001"},
+            json={
+                "agentId": agent_id,
+                "toolId": "web_search",
+                "requestedAction": "SEARCH",
+                "requestedResource": "docs/public/getting-started",
+                "requestedScope": "search:public_web",
+                "presentedFingerprint": fingerprint,
+            },
+        )
+        assert eval_res.status_code == 200
+        ev = eval_res.json()
+        assert ev["decision"] == "ALLOW"
+        assert ev["policyVersion"] == 2
+        assert ev["requestId"] == "req-http-e2e-001"
+        assert ev["reasonCode"] == "EXPLICIT_POLICY_ALLOW"
+
+        # Decision audit lookup
+        decisions = client.get("/api/v1/policy/decisions", params={"agentId": agent_id}).json()
+        assert len(decisions) == 1
+        assert client.get(f"/api/v1/policy/decisions/{ev['decisionId']}").status_code == 200
+
+        # Revoke tool & deactivate policy
+        rev_res = client.post(
+            f"/api/v1/agents/{agent_id}/tools/{web_search_tool['toolId']}/revoke",
+            json={"reason": "Rotating authorization grants"},
+        )
+        assert rev_res.status_code == 200
+        assert rev_res.json()["authorizationStatus"] == "REVOKED"
+
+        deact_res = client.post(f"/api/v1/policies/{pol['id']}/deactivate")
+        assert deact_res.status_code == 200
+        assert deact_res.json()["status"] == "INACTIVE"
+    finally:
+        client.app.dependency_overrides.pop(require_operator_admin, None)

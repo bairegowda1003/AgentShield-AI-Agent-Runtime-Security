@@ -1,0 +1,642 @@
+import base64
+from datetime import timedelta
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from pydantic import ValidationError
+import pytest
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.db.base import utc_now
+from app.models.agent import Agent
+from app.models.policy import ToolAuthorization
+from app.schemas.agent import AgentRegisterRequest, AgentVerifyRequest
+from app.schemas.common import (
+    PolicyDecisionType,
+    RuleConditionField,
+    RuleConditionOperator,
+    SupportedToolAction,
+)
+from app.schemas.policy import (
+    PolicyAssignmentCreateRequest,
+    PolicyCreateRequest,
+    PolicyDefinitionSchema,
+    PolicyEvaluateRequest,
+    PolicyRuleConditionSchema,
+    PolicyRuleSchema,
+    PolicyUpdateRequest,
+    ToolAuthorizeRequest,
+)
+from app.security.ed25519_identity import to_canonical_utc
+from app.services import agent_service, policy_service
+
+
+def _gen_verified_agent(db: Session, settings: Settings, slug: str, *, risk_tier: str = "MODERATE"):
+    priv = Ed25519PrivateKey.generate()
+    pem = priv.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode("ascii")
+    created = agent_service.register_agent(
+        db,
+        AgentRegisterRequest(
+            name=f"Policy Agent {slug}",
+            slug=slug,
+            purpose="Deterministic PDP policy evaluation test workload.",
+            owner="SecOps",
+            department="Finance",
+            model_provider="Ollama",
+            model_name="llama3.2:1b",
+            public_key_pem=pem,
+            assigned_tools=["web_search", "export_csv_report"],
+            requested_permissions=["search:public_web", "egress:csv_review_gated"],
+            permissions_summary="Public web search and governed CSV export.",
+            risk_tier=risk_tier,
+        ),
+    )
+    ch = agent_service.create_agent_challenge(db, settings, created.id)
+    sig = base64.b64encode(priv.sign(ch.challenge.encode("utf-8"))).decode("ascii")
+    verified = agent_service.verify_agent_challenge(
+        db,
+        created.id,
+        AgentVerifyRequest(challenge_id=ch.challenge_id, challenge=ch.challenge, signature=sig),
+    )
+    return verified
+
+
+def _create_active_assigned_policy(
+    db: Session,
+    *,
+    policy_key: str,
+    agent_id: str,
+    priority: int,
+    rules: list[PolicyRuleSchema],
+    activate: bool = True,
+):
+    pol = policy_service.create_policy(
+        db,
+        PolicyCreateRequest(
+            policy_key=policy_key,
+            name=f"Policy {policy_key}",
+            description="Deterministic authorization rule set for unit testing.",
+            priority=priority,
+            policy_definition=PolicyDefinitionSchema(rules=rules),
+        ),
+    )
+    if activate:
+        pol = policy_service.activate_policy(db, pol.id)
+    policy_service.assign_policy_to_agent(
+        db,
+        pol.id,
+        PolicyAssignmentCreateRequest(agent_id=agent_id),
+    )
+    return pol
+
+
+def test_verified_agent_with_and_without_explicit_tool_permission(
+    db_session: Session,
+    test_settings: Settings,
+) -> None:
+    agent = _gen_verified_agent(db_session, test_settings, "perm-check-agent")
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="allow-search-pol",
+        agent_id=agent.id,
+        priority=10,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="allow-public-search",
+                effect=PolicyDecisionType.ALLOW,
+                description="Allow verified agent public web search",
+                agents=[agent.slug],
+                tools=["web_search"],
+                actions=[SupportedToolAction.SEARCH, SupportedToolAction.READ],
+                resources=["docs/public/"],
+                scopes=["search:public_web"],
+            )
+        ],
+    )
+
+    # Verified agent WITHOUT explicit ToolAuthorization -> DENY (identity != authorization)
+    denied_no_grant = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/guide",
+            requested_scope="search:public_web",
+        ),
+        request_id="req-no-grant",
+    )
+    assert denied_no_grant.decision == PolicyDecisionType.DENY
+    assert denied_no_grant.reason_code == "TOOL_NOT_AUTHORIZED"
+
+    # Grant explicit tool authorization -> ALLOW
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=agent.id,
+        tool_id="web_search",
+        payload=ToolAuthorizeRequest(permission_scopes=["search:public_web"]),
+        granted_by="sec-admin",
+    )
+    allowed = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/guide",
+            requested_scope="search:public_web",
+        ),
+        request_id="req-allow-1",
+    )
+    assert allowed.decision == PolicyDecisionType.ALLOW
+    assert allowed.reason_code == "EXPLICIT_POLICY_ALLOW"
+    assert allowed.policy_version == 1
+    assert allowed.request_id == "req-allow-1"
+
+    # Unknown tool denied fail-closed
+    unknown_tool = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="raw_sql_dump",
+            requested_action=SupportedToolAction.EXECUTE,
+            requested_resource="db/users",
+            requested_scope="db:admin",
+        ),
+        request_id="req-unknown-tool",
+    )
+    assert unknown_tool.decision == PolicyDecisionType.DENY
+    assert unknown_tool.reason_code == "UNKNOWN_TOOL"
+
+
+def test_identity_states_always_fail_closed_and_evaluation_never_mutates_identity(
+    db_session: Session,
+    test_settings: Settings,
+) -> None:
+    # 1. Unverified agent denied and remains PENDING_VERIFICATION
+    priv = Ed25519PrivateKey.generate()
+    pem = priv.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode("ascii")
+    unverified = agent_service.register_agent(
+        db_session,
+        AgentRegisterRequest(
+            name="Unverified Agent",
+            slug="unverified-pol-agent",
+            purpose="Ensure unverified agents are denied fail-closed.",
+            owner="SecOps",
+            department="Security",
+            model_provider="Ollama",
+            model_name="llama3.2:1b",
+            public_key_pem=pem,
+            assigned_tools=["web_search"],
+            requested_permissions=["search:public_web"],
+            permissions_summary="Public search only.",
+            risk_tier="LOW",
+        ),
+    )
+    res_unverified = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=unverified.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/a",
+            requested_scope="search:public_web",
+        ),
+        request_id="req-unv",
+    )
+    assert res_unverified.decision == PolicyDecisionType.DENY
+    assert res_unverified.reason_code == "AGENT_NOT_VERIFIED"
+    assert db_session.get(Agent, unverified.id).identity_verified is False
+
+    # 2. Suspended & Revoked agents denied
+    active_agent = _gen_verified_agent(db_session, test_settings, "lifecycle-eval-agent")
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=active_agent.id,
+        tool_id="web_search",
+        payload=ToolAuthorizeRequest(permission_scopes=["search:public_web"]),
+        granted_by="sec-admin",
+    )
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="lifecycle-allow",
+        agent_id=active_agent.id,
+        priority=10,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="r1",
+                effect=PolicyDecisionType.ALLOW,
+                description="Allow web search",
+                agents=[active_agent.id],
+                tools=["web_search"],
+                actions=[SupportedToolAction.SEARCH],
+                resources=["docs/public/"],
+                scopes=["search:public_web"],
+            )
+        ],
+    )
+
+    agent_service.suspend_agent(db_session, active_agent.id, reason="Suspending for review", actor="sec-admin")
+    res_susp = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=active_agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/a",
+            requested_scope="search:public_web",
+        ),
+        request_id="req-susp",
+    )
+    assert res_susp.decision == PolicyDecisionType.DENY
+    assert res_susp.reason_code == "AGENT_SUSPENDED"
+
+    agent_service.revoke_agent(db_session, active_agent.id, reason="Permanent revoke", actor="sec-admin")
+    res_rev = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=active_agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/a",
+            requested_scope="search:public_web",
+        ),
+        request_id="req-rev",
+    )
+    assert res_rev.decision == PolicyDecisionType.DENY
+    assert res_rev.reason_code == "AGENT_REVOKED"
+
+
+def test_deny_overrides_allow_approval_required_mismatches_and_versioning(
+    db_session: Session,
+    test_settings: Settings,
+) -> None:
+    agent = _gen_verified_agent(db_session, test_settings, "precedence-agent", risk_tier="HIGH")
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=agent.id,
+        tool_id="export_csv_report",
+        payload=ToolAuthorizeRequest(permission_scopes=["egress:csv_review_gated"]),
+        granted_by="sec-admin",
+    )
+
+    # Policy 1 (priority 5, ALLOW) & Policy 2 (priority 10, REQUIRE_APPROVAL)
+    allow_pol = _create_active_assigned_policy(
+        db_session,
+        policy_key="low-priority-allow",
+        agent_id=agent.id,
+        priority=5,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="allow-export",
+                effect=PolicyDecisionType.ALLOW,
+                description="Allow CSV export",
+                agents=[agent.slug],
+                tools=["export_csv_report"],
+                actions=[SupportedToolAction.EXPORT],
+                resources=["reports/q4/"],
+                scopes=["egress:csv_review_gated"],
+            )
+        ],
+    )
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="high-impact-approval",
+        agent_id=agent.id,
+        priority=10,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="require-finops-approval",
+                effect=PolicyDecisionType.REQUIRE_APPROVAL,
+                description="Require human sign-off for confidential exports",
+                agents=[agent.slug],
+                tools=["export_csv_report"],
+                actions=[SupportedToolAction.EXPORT],
+                resources=["reports/q4/"],
+                scopes=["egress:csv_review_gated"],
+                conditions=[
+                    PolicyRuleConditionSchema(
+                        field=RuleConditionField.REQUEST_SENSITIVITY,
+                        operator=RuleConditionOperator.EQUALS,
+                        value="confidential",
+                    )
+                ],
+            )
+        ],
+    )
+
+    # Context sensitivity=confidential triggers REQUIRE_APPROVAL over ALLOW
+    req_app = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource="reports/q4/spend.csv",
+            requested_scope="egress:csv_review_gated",
+            context={"request.sensitivity": "confidential"},
+        ),
+        request_id="req-approval",
+    )
+    assert req_app.decision == PolicyDecisionType.REQUIRE_APPROVAL
+    assert req_app.reason_code == "APPROVAL_REQUIRED_BY_POLICY"
+
+    # Explicit DENY added at lower priority (100) STILL overrides priority 5 ALLOW
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="explicit-deny-pol",
+        agent_id=agent.id,
+        priority=100,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="deny-restricted-file",
+                effect=PolicyDecisionType.DENY,
+                description="Block restricted payroll CSV export",
+                agents=[agent.slug],
+                tools=["export_csv_report"],
+                actions=[SupportedToolAction.EXPORT],
+                resources=["reports/q4/payroll.csv"],
+                scopes=["egress:csv_review_gated"],
+            )
+        ],
+    )
+    deny_res = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource="reports/q4/payroll.csv",
+            requested_scope="egress:csv_review_gated",
+        ),
+        request_id="req-deny-override",
+    )
+    assert deny_res.decision == PolicyDecisionType.DENY
+    assert deny_res.reason_code == "EXPLICIT_POLICY_DENY"
+    assert deny_res.matched_policy_key == "explicit-deny-pol"
+
+    # Action mismatch -> DENY ACTION_MISMATCH
+    act_mismatch = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.DELETE,
+            requested_resource="reports/q4/summary.csv",
+            requested_scope="egress:csv_review_gated",
+        ),
+        request_id="req-act-mismatch",
+    )
+    assert act_mismatch.decision == PolicyDecisionType.DENY
+    assert act_mismatch.reason_code == "ACTION_MISMATCH"
+
+    # Scope mismatch -> DENY SCOPE_MISMATCH
+    scope_mismatch = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource="reports/q4/summary.csv",
+            requested_scope="egress:ungranted_scope",
+        ),
+        request_id="req-scope-mismatch",
+    )
+    assert scope_mismatch.decision == PolicyDecisionType.DENY
+    assert scope_mismatch.reason_code == "SCOPE_MISMATCH"
+
+    # Policy version increment tracked in decision audit record
+    updated_pol = policy_service.update_policy(
+        db_session,
+        allow_pol.id,
+        PolicyUpdateRequest(name="Updated CSV Export Allow Policy"),
+    )
+    assert updated_pol.version == 2
+    after_update = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource="reports/q4/summary.csv",
+            requested_scope="egress:csv_review_gated",
+        ),
+        request_id="req-v2",
+    )
+    assert after_update.decision == PolicyDecisionType.ALLOW
+    assert after_update.policy_version == 2
+
+
+def test_inactive_policy_missing_policy_expired_and_revoked_grants_fail_closed(
+    db_session: Session,
+    test_settings: Settings,
+) -> None:
+    agent = _gen_verified_agent(db_session, test_settings, "grant-lifecycle-agent")
+
+    # Missing policy fails closed even with valid ToolAuthorization
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=agent.id,
+        tool_id="web_search",
+        payload=ToolAuthorizeRequest(permission_scopes=["search:public_web"]),
+        granted_by="sec-admin",
+    )
+    no_policy_res = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/index",
+            requested_scope="search:public_web",
+        ),
+        request_id="req-no-policy",
+    )
+    assert no_policy_res.decision == PolicyDecisionType.DENY
+    assert no_policy_res.reason_code == "NO_ACTIVE_POLICY"
+
+    # Assigned INACTIVE policy stays fail-closed
+    pol = _create_active_assigned_policy(
+        db_session,
+        policy_key="inactive-pol",
+        agent_id=agent.id,
+        priority=10,
+        activate=False,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="r1",
+                effect=PolicyDecisionType.ALLOW,
+                description="Allow web search",
+                agents=[agent.slug],
+                tools=["web_search"],
+                actions=[SupportedToolAction.SEARCH],
+                resources=["docs/public/"],
+                scopes=["search:public_web"],
+            )
+        ],
+    )
+    assert (
+        policy_service.evaluate_agent_tool_request(
+            db_session,
+            PolicyEvaluateRequest(
+                agent_id=agent.id,
+                tool_id="web_search",
+                requested_action=SupportedToolAction.SEARCH,
+                requested_resource="docs/public/index",
+                requested_scope="search:public_web",
+            ),
+            request_id="req-inactive",
+        ).reason_code
+        == "NO_ACTIVE_POLICY"
+    )
+
+    policy_service.activate_policy(db_session, pol.id)
+
+    # Expired ToolAuthorization denied and persisted as EXPIRED
+    grant = db_session.query(ToolAuthorization).filter_by(agent_id=agent.id).one()
+    grant.expires_at = to_canonical_utc(utc_now()) - timedelta(minutes=2)
+    db_session.commit()
+
+    expired_res = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/index",
+            requested_scope="search:public_web",
+        ),
+        request_id="req-expired-grant",
+    )
+    assert expired_res.decision == PolicyDecisionType.DENY
+    assert expired_res.reason_code == "TOOL_AUTHORIZATION_EXPIRED"
+    db_session.refresh(grant)
+    assert grant.authorization_status == "EXPIRED"
+
+    # Re-authorize then revoke ToolAuthorization -> DENY TOOL_AUTHORIZATION_REVOKED
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=agent.id,
+        tool_id="web_search",
+        payload=ToolAuthorizeRequest(permission_scopes=["search:public_web"]),
+        granted_by="sec-admin",
+    )
+    policy_service.revoke_agent_tool(
+        db_session,
+        agent_id=agent.id,
+        tool_id="web_search",
+        reason="Revoking temporary web search access",
+    )
+    revoked_res = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/index",
+            requested_scope="search:public_web",
+        ),
+        request_id="req-revoked-grant",
+    )
+    assert revoked_res.decision == PolicyDecisionType.DENY
+    assert revoked_res.reason_code == "TOOL_AUTHORIZATION_REVOKED"
+
+
+def test_invalid_policy_schema_rejections_and_unexpected_exception_fails_closed(
+    db_session: Session,
+    test_settings: Settings,
+    monkeypatch,
+) -> None:
+    # 1. Wildcard rejection
+    with pytest.raises(ValidationError):
+        PolicyRuleSchema(
+            rule_id="bad-wildcard",
+            effect=PolicyDecisionType.ALLOW,
+            description="Unsafe wildcard tool rule",
+            agents=["*"],
+            tools=["web_search"],
+            actions=[SupportedToolAction.SEARCH],
+            resources=["docs/public/"],
+            scopes=["search:public_web"],
+        )
+
+    # 2. Unknown operator rejection
+    with pytest.raises(ValidationError):
+        PolicyDefinitionSchema.model_validate(
+            {
+                "rules": [
+                    {
+                        "ruleId": "bad-op",
+                        "effect": "ALLOW",
+                        "description": "Invalid condition operator",
+                        "agents": ["a1"],
+                        "tools": ["web_search"],
+                        "actions": ["SEARCH"],
+                        "resources": ["docs/"],
+                        "scopes": ["search:public_web"],
+                        "conditions": [
+                            {"field": "request.sensitivity", "operator": "EVAL_PYTHON", "value": "x"}
+                        ],
+                    }
+                ]
+            }
+        )
+
+    # 3. Empty rules & extra fields rejected
+    with pytest.raises(ValidationError):
+        PolicyDefinitionSchema.model_validate({"rules": []})
+
+    with pytest.raises(ValidationError):
+        PolicyDefinitionSchema.model_validate({"rules": [], "unexpected": True})
+
+    # 4. Unexpected exception during PDP evaluation fails closed + persists audit record safely
+    agent = _gen_verified_agent(db_session, test_settings, "fail-closed-exc-agent")
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=agent.id,
+        tool_id="web_search",
+        payload=ToolAuthorizeRequest(permission_scopes=["search:public_web"]),
+        granted_by="sec-admin",
+    )
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="exc-test-pol",
+        agent_id=agent.id,
+        priority=10,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="r1",
+                effect=PolicyDecisionType.ALLOW,
+                description="Valid rule",
+                agents=[agent.slug],
+                tools=["web_search"],
+                actions=[SupportedToolAction.SEARCH],
+                resources=["docs/public/"],
+                scopes=["search:public_web"],
+            )
+        ],
+    )
+
+    def _boom(**_kwargs):
+        raise RuntimeError("internal_secret_string_should_never_leak")
+
+    monkeypatch.setattr(policy_service, "evaluate_policies_deterministically", _boom)
+
+    res = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/faq",
+            requested_scope="search:public_web",
+        ),
+        request_id="req-boom-fail-closed",
+    )
+    assert res.decision == PolicyDecisionType.DENY
+    assert res.reason_code == "EVALUATION_INTERNAL_ERROR"
+    assert "internal_secret_string_should_never_leak" not in res.reason
+    stored = policy_service.get_policy_decision(db_session, res.decision_id)
+    assert stored.decision == PolicyDecisionType.DENY
+    assert stored.request_id == "req-boom-fail-closed"
