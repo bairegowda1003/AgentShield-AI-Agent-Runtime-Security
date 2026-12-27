@@ -1,0 +1,250 @@
+from fastapi import APIRouter, Depends, Query, Request, status
+from sqlalchemy.orm import Session
+
+from app.db.session import get_db
+from app.schemas.common import PolicyDecisionType, PolicyLifecycleStatus
+from app.schemas.policy import (
+    AgentToolGovernanceResponse,
+    PolicyAssignmentCreateRequest,
+    PolicyAssignmentResponse,
+    PolicyCreateRequest,
+    PolicyDecisionResponse,
+    PolicyEvaluateRequest,
+    PolicyEvaluationResponse,
+    PolicyResponse,
+    PolicyUpdateRequest,
+    ToolAuthorizationResponse,
+    ToolAuthorizeRequest,
+    ToolRevokeRequest,
+)
+from app.security.operator_auth import OperatorPrincipal, require_operator_admin
+from app.services import policy_service
+
+router = APIRouter(tags=["policies"])
+
+
+# ---------------------------------------------------------------------------
+# Policy Management (fail-closed 501 until Operator Authentication/RBAC)
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/policies",
+    response_model=PolicyResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new versioned deterministic security policy (admin-gated)",
+)
+def create_policy_endpoint(
+    payload: PolicyCreateRequest,
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    db: Session = Depends(get_db),
+) -> PolicyResponse:
+    return policy_service.create_policy(db, payload)
+
+
+@router.get(
+    "/policies",
+    response_model=list[PolicyResponse],
+    summary="List security policies (admin-gated)",
+)
+def list_policies_endpoint(
+    policy_status: PolicyLifecycleStatus | None = Query(default=None, alias="status"),
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    db: Session = Depends(get_db),
+) -> list[PolicyResponse]:
+    return policy_service.list_policies(db, status_filter=policy_status)
+
+
+@router.get(
+    "/policies/{policy_id}",
+    response_model=PolicyResponse,
+    summary="Get security policy details (admin-gated)",
+)
+def get_policy_endpoint(
+    policy_id: str,
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    db: Session = Depends(get_db),
+) -> PolicyResponse:
+    return policy_service.get_policy(db, policy_id)
+
+
+@router.patch(
+    "/policies/{policy_id}",
+    response_model=PolicyResponse,
+    summary="Update policy rules/metadata and increment version (admin-gated)",
+)
+def update_policy_endpoint(
+    policy_id: str,
+    payload: PolicyUpdateRequest,
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    db: Session = Depends(get_db),
+) -> PolicyResponse:
+    return policy_service.update_policy(db, policy_id, payload)
+
+
+@router.post(
+    "/policies/{policy_id}/activate",
+    response_model=PolicyResponse,
+    summary="Activate a deterministic security policy (admin-gated)",
+)
+def activate_policy_endpoint(
+    policy_id: str,
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    db: Session = Depends(get_db),
+) -> PolicyResponse:
+    return policy_service.activate_policy(db, policy_id)
+
+
+@router.post(
+    "/policies/{policy_id}/deactivate",
+    response_model=PolicyResponse,
+    summary="Deactivate a deterministic security policy (admin-gated)",
+)
+def deactivate_policy_endpoint(
+    policy_id: str,
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    db: Session = Depends(get_db),
+) -> PolicyResponse:
+    return policy_service.deactivate_policy(db, policy_id)
+
+
+# ---------------------------------------------------------------------------
+# Policy Assignments (admin-gated)
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/policies/{policy_id}/assignments",
+    response_model=PolicyAssignmentResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Assign a policy explicitly to an agent (admin-gated)",
+)
+def assign_policy_endpoint(
+    policy_id: str,
+    payload: PolicyAssignmentCreateRequest,
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    db: Session = Depends(get_db),
+) -> PolicyAssignmentResponse:
+    return policy_service.assign_policy_to_agent(db, policy_id, payload)
+
+
+@router.get(
+    "/policies/{policy_id}/assignments",
+    response_model=list[PolicyAssignmentResponse],
+    summary="List explicit agent assignments for a policy (admin-gated)",
+)
+def list_policy_assignments_endpoint(
+    policy_id: str,
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    db: Session = Depends(get_db),
+) -> list[PolicyAssignmentResponse]:
+    return policy_service.list_policy_assignments(db, policy_id)
+
+
+# ---------------------------------------------------------------------------
+# Agent-to-Tool Authorization (admin-gated)
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/agents/{agent_id}/tools/{tool_id}/authorize",
+    response_model=ToolAuthorizationResponse,
+    summary="Grant explicit scoped authorization for an agent tool (admin-gated)",
+)
+def authorize_tool_endpoint(
+    agent_id: str,
+    tool_id: str,
+    payload: ToolAuthorizeRequest,
+    operator: OperatorPrincipal = Depends(require_operator_admin),
+    db: Session = Depends(get_db),
+) -> ToolAuthorizationResponse:
+    return policy_service.authorize_agent_tool(
+        db,
+        agent_id=agent_id,
+        tool_id=tool_id,
+        payload=payload,
+        granted_by=operator.operator_id,
+    )
+
+
+@router.get(
+    "/agents/{agent_id}/tools",
+    response_model=list[AgentToolGovernanceResponse],
+    summary="List bound tools and explicit authorizations for an agent (admin-gated)",
+)
+def list_agent_tools_endpoint(
+    agent_id: str,
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    db: Session = Depends(get_db),
+) -> list[AgentToolGovernanceResponse]:
+    return policy_service.list_agent_tools_governance(db, agent_id)
+
+
+@router.post(
+    "/agents/{agent_id}/tools/{tool_id}/revoke",
+    response_model=ToolAuthorizationResponse,
+    summary="Revoke explicit authorization grant for an agent tool (admin-gated)",
+)
+def revoke_tool_endpoint(
+    agent_id: str,
+    tool_id: str,
+    payload: ToolRevokeRequest,
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    db: Session = Depends(get_db),
+) -> ToolAuthorizationResponse:
+    return policy_service.revoke_agent_tool(
+        db,
+        agent_id=agent_id,
+        tool_id=tool_id,
+        reason=payload.reason,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Deterministic Policy Decision Point (PDP) & Decision History
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/policy/evaluate",
+    response_model=PolicyEvaluationResponse,
+    summary="Evaluate agent tool access deterministically and record decision audit log",
+)
+def evaluate_policy_endpoint(
+    payload: PolicyEvaluateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> PolicyEvaluationResponse:
+    request_id = getattr(request.state, "request_id", "req-untracked")
+    return policy_service.evaluate_agent_tool_request(db, payload, request_id=request_id)
+
+
+@router.get(
+    "/policy/decisions",
+    response_model=list[PolicyDecisionResponse],
+    summary="List recorded deterministic policy evaluation audit decisions",
+)
+def list_policy_decisions_endpoint(
+    agent_id: str | None = Query(default=None, alias="agentId"),
+    decision: PolicyDecisionType | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+) -> list[PolicyDecisionResponse]:
+    return policy_service.list_policy_decisions(
+        db,
+        agent_id=agent_id,
+        decision_filter=decision,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/policy/decisions/{decision_id}",
+    response_model=PolicyDecisionResponse,
+    summary="Retrieve a specific policy evaluation audit decision",
+)
+def get_policy_decision_endpoint(
+    decision_id: str,
+    db: Session = Depends(get_db),
+) -> PolicyDecisionResponse:
+    return policy_service.get_policy_decision(db, decision_id)
