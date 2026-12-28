@@ -1090,3 +1090,267 @@ def test_l01_exact_expiration_boundary_is_expired(
     assert svc_res.reason_code == "TOOL_AUTHORIZATION_EXPIRED"
     db_session.refresh(grant)
     assert grant.authorization_status == "EXPIRED"
+
+
+def test_h01_directory_boundary_matching_and_narrow_override(
+    db_session: Session,
+    test_settings: Settings,
+) -> None:
+    agent = _gen_verified_agent(db_session, test_settings, "h01-dir-boundary-agent")
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=agent.id,
+        tool_id="export_csv_report",
+        payload=ToolAuthorizeRequest(permission_scopes=["egress:csv_review_gated"]),
+        granted_by="sec-admin",
+    )
+
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="h01-broad-allow-reports",
+        agent_id=agent.id,
+        priority=10,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="allow-reports-dir",
+                effect=PolicyDecisionType.ALLOW,
+                description="Allow general reports directory",
+                agents=[agent.slug],
+                tools=["export_csv_report"],
+                actions=[SupportedToolAction.EXPORT],
+                resources=["reports/", "reports/exact.csv"],
+                scopes=["egress:csv_review_gated"],
+            )
+        ],
+    )
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="h01-narrow-deny-restricted",
+        agent_id=agent.id,
+        priority=50,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="deny-restricted-dir",
+                effect=PolicyDecisionType.DENY,
+                description="Block restricted folder even without trailing slash",
+                agents=[agent.slug],
+                tools=["export_csv_report"],
+                actions=[SupportedToolAction.EXPORT],
+                resources=["reports/restricted/"],
+                scopes=["egress:csv_review_gated"],
+            )
+        ],
+    )
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="h01-narrow-review-confidential",
+        agent_id=agent.id,
+        priority=60,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="review-confidential-dir",
+                effect=PolicyDecisionType.REQUIRE_APPROVAL,
+                description="Require approval for confidential folder even without trailing slash",
+                agents=[agent.slug],
+                tools=["export_csv_report"],
+                actions=[SupportedToolAction.EXPORT],
+                resources=["reports/confidential/"],
+                scopes=["egress:csv_review_gated"],
+            )
+        ],
+    )
+
+    # 1. 'reports/restricted' (no trailing slash) matches 'reports/restricted/' -> DENY overrides broad ALLOW
+    res_dir_no_slash = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource="reports/restricted",
+            requested_scope="egress:csv_review_gated",
+        ),
+        request_id="req-dir-noslash",
+    )
+    assert res_dir_no_slash.decision == PolicyDecisionType.DENY
+    assert res_dir_no_slash.reason_code == "EXPLICIT_POLICY_DENY"
+    assert res_dir_no_slash.matched_rule_id == "deny-restricted-dir"
+
+    # 2. 'reports/restricted/file.csv' against 'reports/restricted/' -> DENY
+    res_descendant = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource="reports/restricted/file.csv",
+            requested_scope="egress:csv_review_gated",
+        ),
+        request_id="req-dir-desc",
+    )
+    assert res_descendant.decision == PolicyDecisionType.DENY
+    assert res_descendant.reason_code == "EXPLICIT_POLICY_DENY"
+
+    # 3. 'reports-old/file.csv' must NOT match 'reports/'
+    res_sibling = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource="reports-old/file.csv",
+            requested_scope="egress:csv_review_gated",
+        ),
+        request_id="req-dir-sibling",
+    )
+    assert res_sibling.decision == PolicyDecisionType.DENY
+    assert res_sibling.reason_code == "RESOURCE_MISMATCH"
+
+    # 4 & 5. Broad ALLOW + narrow REQUIRE_APPROVAL (with and without trailing slash)
+    for target_res, rid in (
+        ("reports/confidential", "req-rev-noslash"),
+        ("reports/confidential/q4.csv", "req-rev-desc"),
+    ):
+        res_rev = policy_service.evaluate_agent_tool_request(
+            db_session,
+            PolicyEvaluateRequest(
+                agent_id=agent.id,
+                tool_id="export_csv_report",
+                requested_action=SupportedToolAction.EXPORT,
+                requested_resource=target_res,
+                requested_scope="egress:csv_review_gated",
+            ),
+            request_id=rid,
+        )
+        assert res_rev.decision == PolicyDecisionType.REQUIRE_APPROVAL
+        assert res_rev.reason_code == "APPROVAL_REQUIRED_BY_POLICY"
+        assert res_rev.matched_rule_id == "review-confidential-dir"
+
+    # 6. Legitimate general path and exact-file matching work cleanly; exact file does not match child paths
+    allowed_public = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource="reports/public/summary.csv",
+            requested_scope="egress:csv_review_gated",
+        ),
+        request_id="req-public-ok",
+    )
+    assert allowed_public.decision == PolicyDecisionType.ALLOW
+
+    allowed_exact = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource="reports/exact.csv",
+            requested_scope="egress:csv_review_gated",
+        ),
+        request_id="req-exact-ok",
+    )
+    assert allowed_exact.decision == PolicyDecisionType.ALLOW
+
+    # Exact rule without trailing '/' only matches itself; verify with a dedicated exact-only rule
+    agent_exact = _gen_verified_agent(db_session, test_settings, "h01-exact-only-agent")
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=agent_exact.id,
+        tool_id="web_search",
+        payload=ToolAuthorizeRequest(permission_scopes=["search:public_web"]),
+        granted_by="sec-admin",
+    )
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="h01-exact-only-pol",
+        agent_id=agent_exact.id,
+        priority=10,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="allow-exact-doc",
+                effect=PolicyDecisionType.ALLOW,
+                description="Allow only exact README resource",
+                agents=[agent_exact.slug],
+                tools=["web_search"],
+                actions=[SupportedToolAction.READ],
+                resources=["docs/README.md"],
+                scopes=["search:public_web"],
+            )
+        ],
+    )
+    assert (
+        policy_service.evaluate_agent_tool_request(
+            db_session,
+            PolicyEvaluateRequest(
+                agent_id=agent_exact.id,
+                tool_id="web_search",
+                requested_action=SupportedToolAction.READ,
+                requested_resource="docs/README.md",
+                requested_scope="search:public_web",
+            ),
+            request_id="req-exact-file-hit",
+        ).decision
+        == PolicyDecisionType.ALLOW
+    )
+    assert (
+        policy_service.evaluate_agent_tool_request(
+            db_session,
+            PolicyEvaluateRequest(
+                agent_id=agent_exact.id,
+                tool_id="web_search",
+                requested_action=SupportedToolAction.READ,
+                requested_resource="docs/README.md/extra",
+                requested_scope="search:public_web",
+            ),
+            request_id="req-exact-file-miss",
+        ).reason_code
+        == "RESOURCE_MISMATCH"
+    )
+
+
+def test_revoke_agent_tool_sanitizes_control_characters_in_logs(
+    db_session: Session,
+    test_settings: Settings,
+) -> None:
+    import io
+    import logging
+
+    agent = _gen_verified_agent(db_session, test_settings, "revoke-log-safe-agent")
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=agent.id,
+        tool_id="web_search",
+        payload=ToolAuthorizeRequest(permission_scopes=["search:public_web"]),
+        granted_by="sec-admin",
+    )
+
+    policy_logger = logging.getLogger("agentshield.policy")
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    prev_level = policy_logger.level
+    prev_disabled = policy_logger.disabled
+    policy_logger.disabled = False
+    policy_logger.setLevel(logging.INFO)
+    policy_logger.addHandler(handler)
+    try:
+        res = policy_service.revoke_agent_tool(
+            db_session,
+            agent_id=agent.id,
+            tool_id="web_search",
+            reason="Incident\r\nINFO fake-log-entry\x00tail",
+        )
+    finally:
+        policy_logger.removeHandler(handler)
+        policy_logger.setLevel(prev_level)
+        policy_logger.disabled = prev_disabled
+        handler.close()
+
+    assert res.authorization_status.value == "REVOKED"
+    emitted = stream.getvalue().rstrip("\r\n")
+    assert "Revoked tool id=" in emitted
+    assert "\n" not in emitted
+    assert "\r" not in emitted
+    assert "\x00" not in emitted
+    assert "Incident__INFO fake-log-entry_tail" in emitted

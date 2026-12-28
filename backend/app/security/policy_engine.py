@@ -34,8 +34,10 @@ def _resource_matches(requested_resource: str, allowed_resources: list[str]) -> 
     """
     Defense-in-depth canonical, case-preserving, segment-aware resource matching.
     - Rejects any non-canonical resource path (./, //, /., .., leading /) fail-closed.
-    - Uses segment boundaries when matching directory prefixes ending in '/' so 'reports/'
-      matches 'reports/file.csv' and 'reports/' but never 'reports-old/file.csv'.
+    - Treats a directory rule ending in '/' as matching the directory itself (with or without
+      a trailing slash) as well as all segment descendants, while never matching sibling
+      names like 'reports-old/file.csv'.
+    - Preserves exact non-directory matching and case sensitivity.
     """
     if not is_canonical_resource(requested_resource):
         return False
@@ -50,7 +52,7 @@ def _resource_matches(requested_resource: str, allowed_resources: list[str]) -> 
             return True
         if rule_res.endswith("/"):
             rule_segments = rule_res[:-1].split("/")
-            if len(req_segments) > len(rule_segments) and req_segments[: len(rule_segments)] == rule_segments:
+            if len(req_segments) >= len(rule_segments) and req_segments[: len(rule_segments)] == rule_segments:
                 return True
     return False
 
