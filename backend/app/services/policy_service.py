@@ -344,7 +344,12 @@ def revoke_agent_tool(
     grant.revoked_at = now
     db.commit()
     db.refresh(grant)
-    logger.info("Revoked tool id=%s for agent id=%s reason=%s", agent_tool.id, agent.id, reason[:80])
+    logger.info(
+        "Revoked tool id=%s for agent id=%s reason=%s",
+        _safe_log_token(agent_tool.id),
+        _safe_log_token(agent.id),
+        _safe_log_token(reason[:80]),
+    )
     return ToolAuthorizationResponse(
         id=grant.id,
         agent_id=grant.agent_id,

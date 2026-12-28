@@ -41,13 +41,14 @@ def register_agent_endpoint(
 @router.get(
     "",
     response_model=list[AgentResponse],
-    summary="List registered AI agents",
+    summary="List registered AI agents (admin-gated; 501 until Operator Auth RBAC)",
 )
 def list_agents_endpoint(
     search: str | None = Query(default=None),
     agent_status: AgentStatus | None = Query(default=None, alias="status"),
     identity_status: AgentIdentityStatus | None = Query(default=None, alias="identityStatus"),
     risk_tier: RiskTier | None = Query(default=None, alias="riskTier"),
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
     db: Session = Depends(get_db),
 ) -> list[AgentResponse]:
     return agent_service.list_agents(
@@ -62,10 +63,11 @@ def list_agents_endpoint(
 @router.get(
     "/{agent_id}",
     response_model=AgentDetailResponse,
-    summary="Retrieve agent identity details, requested tools, and lifecycle history",
+    summary="Retrieve agent identity details, requested tools, and lifecycle history (admin-gated; 501 until Operator Auth RBAC)",
 )
 def get_agent_detail_endpoint(
     agent_id: str,
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
     db: Session = Depends(get_db),
 ) -> AgentDetailResponse:
     return agent_service.get_agent_detail(db, agent_id)
