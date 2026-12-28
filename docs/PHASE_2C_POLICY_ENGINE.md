@@ -48,7 +48,7 @@ Validated by [policy.py](file:///c:/Users/BAIRE%20GOWDA/Downloads/AgentShield/ba
 - **Supported `requestedAction` values:** `READ`, `SEARCH`, `QUERY`, `EXPORT`, `SEND`, `WRITE`, `EXECUTE`, `DELETE`, `QUARANTINE`.
 - **Supported condition fields:** `agent.riskTier`, `agent.department`, `agent.modelProvider`, `request.environment`, `request.sensitivity`, `request.impactLevel`.
 - **Supported condition operators:** `EQUALS`, `NOT_EQUALS`, `IN`, `NOT_IN`, `STARTS_WITH`.
-- **Resource matching:** Exact case-sensitive match (`finance/q4-summary.csv`) or segment-aware directory prefix ending with `/` (`reports/` matches `reports/q4/summary.csv` and `reports/`, never `reports-old/summary.csv`). Non-canonical paths also fail closed inside `policy_engine.py` (`INVALID_RESOURCE_PATH`).
+- **Resource matching:** Exact case-sensitive match (`finance/q4-summary.csv`) or segment-aware directory prefix ending with `/` (`reports/` matches `reports`, `reports/`, and `reports/q4/summary.csv`, never `reports-old/summary.csv`). Non-canonical paths also fail closed inside `policy_engine.py` (`INVALID_RESOURCE_PATH`).
 
 ### Example Policy Definition (`ALLOW`, `DENY`, `REQUIRE_APPROVAL`)
 
@@ -144,7 +144,7 @@ Validated by [policy.py](file:///c:/Users/BAIRE%20GOWDA/Downloads/AgentShield/ba
 
 ## 5. API Endpoints (`/api/v1`)
 
-All JSON payloads use camelCase aliases (`CamelCaseModel`). All administrative policy, assignment, tool-grant, agent metadata mutation (`PATCH /api/v1/agents/{agent_id}`), and decision-history read routes depend on `require_operator_admin`, while runtime policy evaluation (`POST /api/v1/policy/evaluate`) depends on `require_pep_service_auth` ([operator_auth.py](file:///c:/Users/BAIRE%20GOWDA/Downloads/AgentShield/backend/app/security/operator_auth.py)). Every protected endpoint fails closed with HTTP `501` until Operator RBAC / PEP service authentication is implemented.
+All JSON payloads use camelCase aliases (`CamelCaseModel`). All administrative policy, assignment, tool-grant, agent read/mutation (`GET /api/v1/agents`, `GET /api/v1/agents/{agent_id}`, `PATCH /api/v1/agents/{agent_id}`), and decision-history read routes depend on `require_operator_admin`, while runtime policy evaluation (`POST /api/v1/policy/evaluate`) depends on `require_pep_service_auth` ([operator_auth.py](file:///c:/Users/BAIRE%20GOWDA/Downloads/AgentShield/backend/app/security/operator_auth.py)). Every protected endpoint fails closed with HTTP `501` until Operator RBAC / PEP service authentication is implemented.
 
 | Method | Path | Access | Summary |
 | --- | --- | --- | --- |
@@ -159,6 +159,8 @@ All JSON payloads use camelCase aliases (`CamelCaseModel`). All administrative p
 | `POST` | `/api/v1/agents/{agent_id}/tools/{tool_id}/authorize` | Admin-gated (`501`) | Grant scoped/expiring tool authorization |
 | `GET` | `/api/v1/agents/{agent_id}/tools` | Admin-gated (`501`) | List agent tools & grant status |
 | `POST` | `/api/v1/agents/{agent_id}/tools/{tool_id}/revoke` | Admin-gated (`501`) | Revoke an agent tool grant |
+| `GET` | `/api/v1/agents` | Admin-gated (`501`) | List registered AI agents |
+| `GET` | `/api/v1/agents/{agent_id}` | Admin-gated (`501`) | Fetch agent identity details and lifecycle history |
 | `PATCH` | `/api/v1/agents/{agent_id}` | Admin-gated (`501`) | Mutate agent attributes/tools (protected to prevent policy condition tampering) |
 | `POST` | `/api/v1/policy/evaluate` | PEP-gated (`501`) | Deterministic evaluation + `PolicyDecision` persistence |
 | `GET` | `/api/v1/policy/decisions` | Admin-gated (`501`) | Query audit decisions (`?agentId=&decision=&limit=`) |
