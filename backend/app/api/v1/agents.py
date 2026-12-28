@@ -74,11 +74,12 @@ def get_agent_detail_endpoint(
 @router.patch(
     "/{agent_id}",
     response_model=AgentResponse,
-    summary="Update non-identity agent metadata and requested manifest",
+    summary="Update non-identity agent metadata and requested manifest (501 until Operator Auth RBAC)",
 )
 def update_agent_endpoint(
     agent_id: str,
     payload: AgentUpdateRequest,
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
     db: Session = Depends(get_db),
 ) -> AgentResponse:
     return agent_service.update_agent_metadata(db, agent_id, payload)

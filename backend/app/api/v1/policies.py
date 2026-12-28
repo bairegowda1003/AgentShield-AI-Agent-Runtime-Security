@@ -17,7 +17,12 @@ from app.schemas.policy import (
     ToolAuthorizeRequest,
     ToolRevokeRequest,
 )
-from app.security.operator_auth import OperatorPrincipal, require_operator_admin
+from app.security.operator_auth import (
+    OperatorPrincipal,
+    PepPrincipal,
+    require_operator_admin,
+    require_pep_service_auth,
+)
 from app.services import policy_service
 
 router = APIRouter(tags=["policies"])
@@ -208,11 +213,12 @@ def revoke_tool_endpoint(
 @router.post(
     "/policy/evaluate",
     response_model=PolicyEvaluationResponse,
-    summary="Evaluate agent tool access deterministically and record decision audit log",
+    summary="Evaluate agent tool access deterministically (fail-closed 501 until PEP auth)",
 )
 def evaluate_policy_endpoint(
     payload: PolicyEvaluateRequest,
     request: Request,
+    _pep: PepPrincipal = Depends(require_pep_service_auth),
     db: Session = Depends(get_db),
 ) -> PolicyEvaluationResponse:
     request_id = getattr(request.state, "request_id", "req-untracked")
@@ -222,12 +228,13 @@ def evaluate_policy_endpoint(
 @router.get(
     "/policy/decisions",
     response_model=list[PolicyDecisionResponse],
-    summary="List recorded deterministic policy evaluation audit decisions",
+    summary="List recorded deterministic policy evaluation audit decisions (admin-gated)",
 )
 def list_policy_decisions_endpoint(
     agent_id: str | None = Query(default=None, alias="agentId"),
     decision: PolicyDecisionType | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
     db: Session = Depends(get_db),
 ) -> list[PolicyDecisionResponse]:
     return policy_service.list_policy_decisions(
@@ -241,10 +248,11 @@ def list_policy_decisions_endpoint(
 @router.get(
     "/policy/decisions/{decision_id}",
     response_model=PolicyDecisionResponse,
-    summary="Retrieve a specific policy evaluation audit decision",
+    summary="Retrieve a specific policy evaluation audit decision (admin-gated)",
 )
 def get_policy_decision_endpoint(
     decision_id: str,
+    _operator: OperatorPrincipal = Depends(require_operator_admin),
     db: Session = Depends(get_db),
 ) -> PolicyDecisionResponse:
     return policy_service.get_policy_decision(db, decision_id)
