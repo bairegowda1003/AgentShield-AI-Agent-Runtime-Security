@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Literal
 
 from app.models.agent import Agent, AgentTool
 from app.models.policy import SecurityPolicy
@@ -13,6 +14,7 @@ from app.schemas.policy import (
     PolicyDefinitionSchema,
     PolicyRuleConditionSchema,
     PolicyRuleSchema,
+    is_canonical_resource,
 )
 
 
@@ -29,12 +31,27 @@ class PolicyEvaluationVerdict:
 
 
 def _resource_matches(requested_resource: str, allowed_resources: list[str]) -> bool:
-    """Match exact resource strings or explicit directory prefixes ending with '/'."""
+    """
+    Defense-in-depth canonical, case-preserving, segment-aware resource matching.
+    - Rejects any non-canonical resource path (./, //, /., .., leading /) fail-closed.
+    - Uses segment boundaries when matching directory prefixes ending in '/' so 'reports/'
+      matches 'reports/file.csv' and 'reports/' but never 'reports-old/file.csv'.
+    """
+    if not is_canonical_resource(requested_resource):
+        return False
+
+    req_clean = requested_resource[:-1] if requested_resource.endswith("/") else requested_resource
+    req_segments = req_clean.split("/")
+
     for rule_res in allowed_resources:
+        if not is_canonical_resource(rule_res):
+            continue
         if requested_resource == rule_res:
             return True
-        if rule_res.endswith("/") and requested_resource.startswith(rule_res):
-            return True
+        if rule_res.endswith("/"):
+            rule_segments = rule_res[:-1].split("/")
+            if len(req_segments) > len(rule_segments) and req_segments[: len(rule_segments)] == rule_segments:
+                return True
     return False
 
 
@@ -58,26 +75,37 @@ def _evaluate_condition(
     *,
     agent: Agent,
     context: dict[str, str],
-) -> bool:
+) -> Literal["MATCH", "NO_MATCH", "MISSING_CONTEXT"]:
     actual = _resolve_condition_field(condition.field, agent=agent, context=context)
     if actual is None:
-        return False
+        return "MISSING_CONTEXT"
 
     actual_norm = actual.strip()
+    if not actual_norm:
+        return "MISSING_CONTEXT"
+
     op = condition.operator
     target = condition.value
 
     if op == RuleConditionOperator.EQUALS:
-        return isinstance(target, str) and actual_norm.lower() == target.lower()
+        return "MATCH" if (isinstance(target, str) and actual_norm.lower() == target.lower()) else "NO_MATCH"
     if op == RuleConditionOperator.NOT_EQUALS:
-        return isinstance(target, str) and actual_norm.lower() != target.lower()
+        return "MATCH" if (isinstance(target, str) and actual_norm.lower() != target.lower()) else "NO_MATCH"
     if op == RuleConditionOperator.STARTS_WITH:
-        return isinstance(target, str) and actual_norm.lower().startswith(target.lower())
+        return "MATCH" if (isinstance(target, str) and actual_norm.lower().startswith(target.lower())) else "NO_MATCH"
     if op == RuleConditionOperator.IN:
-        return isinstance(target, list) and actual_norm.lower() in {t.lower() for t in target}
+        return (
+            "MATCH"
+            if (isinstance(target, list) and actual_norm.lower() in {t.lower() for t in target})
+            else "NO_MATCH"
+        )
     if op == RuleConditionOperator.NOT_IN:
-        return isinstance(target, list) and actual_norm.lower() not in {t.lower() for t in target}
-    return False
+        return (
+            "MATCH"
+            if (isinstance(target, list) and actual_norm.lower() not in {t.lower() for t in target})
+            else "NO_MATCH"
+        )
+    return "NO_MATCH"
 
 
 def _evaluate_rule_against_request(
@@ -89,30 +117,37 @@ def _evaluate_rule_against_request(
     requested_resource: str,
     requested_scope: str,
     context: dict[str, str],
-) -> tuple[bool, str | None]:
-    """Return (matched, mismatch_code) using pure deterministic comparisons."""
+) -> tuple[Literal["MATCH", "MISMATCH", "MISSING_CONTEXT"], str | None]:
+    """Return deterministic rule match state and diagnostic detail."""
     agent_identifiers = {agent.id.lower(), agent.slug.lower()}
     if not (agent_identifiers & set(rule.agents)):
-        return False, "AGENT_MISMATCH"
+        return "MISMATCH", "AGENT_MISMATCH"
 
     tool_identifiers = {agent_tool.tool_name.lower(), agent_tool.id.lower()}
     if not (tool_identifiers & set(rule.tools)):
-        return False, "TOOL_MISMATCH"
+        return "MISMATCH", "TOOL_MISMATCH"
 
     if requested_action not in rule.actions:
-        return False, "ACTION_MISMATCH"
+        return "MISMATCH", "ACTION_MISMATCH"
 
     if not _resource_matches(requested_resource, rule.resources):
-        return False, "RESOURCE_MISMATCH"
+        return "MISMATCH", "RESOURCE_MISMATCH"
 
     if requested_scope.strip().lower() not in set(rule.scopes):
-        return False, "SCOPE_MISMATCH"
+        return "MISMATCH", "SCOPE_MISMATCH"
 
+    missing_fields: list[str] = []
     for cond in rule.conditions:
-        if not _evaluate_condition(cond, agent=agent, context=context):
-            return False, "CONDITION_MISMATCH"
+        cond_status = _evaluate_condition(cond, agent=agent, context=context)
+        if cond_status == "NO_MATCH":
+            return "MISMATCH", "CONDITION_MISMATCH"
+        if cond_status == "MISSING_CONTEXT":
+            missing_fields.append(cond.field.value)
 
-    return True, None
+    if missing_fields:
+        return "MISSING_CONTEXT", missing_fields[0]
+
+    return "MATCH", None
 
 
 def evaluate_policies_deterministically(
@@ -129,9 +164,18 @@ def evaluate_policies_deterministically(
     Deterministic Policy Decision Point (PDP):
     - Evaluates ONLY ACTIVE assigned policies ordered by (priority asc, policy_key asc).
     - Never relies on eval(), exec(), or LLM outputs.
-    - Enforces DENY overrides ALLOW / REQUIRE_APPROVAL regardless of priority.
+    - Enforces strict fail-closed handling for non-canonical paths and absent context fields.
+    - Enforces DENY overrides REQUIRE_APPROVAL overrides ALLOW regardless of priority.
     - Fails closed on missing policy or non-matching rules.
     """
+    if not is_canonical_resource(requested_resource):
+        return PolicyEvaluationVerdict(
+            decision=PolicyDecisionType.DENY,
+            reason_code="INVALID_RESOURCE_PATH",
+            reason="Non-canonical or unsafe resource path rejected fail-closed by policy engine.",
+            policy_version=None,
+        )
+
     active_policies = sorted(
         (p for p in policies if p.status == PolicyLifecycleStatus.ACTIVE.value),
         key=lambda p: (p.priority, p.policy_key),
@@ -145,14 +189,17 @@ def evaluate_policies_deterministically(
         )
 
     matched_deny: tuple[SecurityPolicy, PolicyRuleSchema] | None = None
+    missing_deny_ctx: tuple[SecurityPolicy, PolicyRuleSchema, str] | None = None
     matched_approval: tuple[SecurityPolicy, PolicyRuleSchema] | None = None
+    missing_approval_ctx: tuple[SecurityPolicy, PolicyRuleSchema, str] | None = None
     matched_allow: tuple[SecurityPolicy, PolicyRuleSchema] | None = None
+    missing_allow_ctx: tuple[SecurityPolicy, PolicyRuleSchema, str] | None = None
     closest_mismatch: tuple[str, int] | None = None
 
     for policy in active_policies:
         definition = PolicyDefinitionSchema.model_validate(policy.policy_definition)
         for rule in definition.rules:
-            matched, mismatch_code = _evaluate_rule_against_request(
+            state, detail = _evaluate_rule_against_request(
                 rule=rule,
                 agent=agent,
                 agent_tool=agent_tool,
@@ -161,10 +208,20 @@ def evaluate_policies_deterministically(
                 requested_scope=requested_scope,
                 context=context,
             )
-            if not matched:
-                if mismatch_code and mismatch_code not in {"AGENT_MISMATCH", "TOOL_MISMATCH"}:
+            if state == "MISMATCH":
+                if detail and detail not in {"AGENT_MISMATCH", "TOOL_MISMATCH"}:
                     if closest_mismatch is None:
-                        closest_mismatch = (mismatch_code, policy.version)
+                        closest_mismatch = (detail, policy.version)
+                continue
+
+            if state == "MISSING_CONTEXT":
+                field_name = detail or "context"
+                if rule.effect == PolicyDecisionType.DENY and missing_deny_ctx is None:
+                    missing_deny_ctx = (policy, rule, field_name)
+                elif rule.effect == PolicyDecisionType.REQUIRE_APPROVAL and missing_approval_ctx is None:
+                    missing_approval_ctx = (policy, rule, field_name)
+                elif rule.effect == PolicyDecisionType.ALLOW and missing_allow_ctx is None:
+                    missing_allow_ctx = (policy, rule, field_name)
                 continue
 
             if rule.effect == PolicyDecisionType.DENY and matched_deny is None:
@@ -188,6 +245,20 @@ def evaluate_policies_deterministically(
             matched_rule_id=rule.rule_id,
         )
 
+    if missing_deny_ctx is not None:
+        pol, rule, field_name = missing_deny_ctx
+        return PolicyEvaluationVerdict(
+            decision=PolicyDecisionType.DENY,
+            reason_code="MISSING_REQUIRED_CONTEXT",
+            reason=(
+                f"Fail-closed DENY: restrictive rule '{rule.rule_id}' in policy "
+                f"'{pol.policy_key}' v{pol.version} requires absent context attribute '{field_name}'."
+            ),
+            policy_version=pol.version,
+            matched_policy_key=pol.policy_key,
+            matched_rule_id=rule.rule_id,
+        )
+
     if matched_approval is not None:
         pol, rule = matched_approval
         return PolicyEvaluationVerdict(
@@ -202,6 +273,20 @@ def evaluate_policies_deterministically(
             matched_rule_id=rule.rule_id,
         )
 
+    if missing_approval_ctx is not None:
+        pol, rule, field_name = missing_approval_ctx
+        return PolicyEvaluationVerdict(
+            decision=PolicyDecisionType.DENY,
+            reason_code="MISSING_REQUIRED_CONTEXT",
+            reason=(
+                f"Fail-closed DENY: approval rule '{rule.rule_id}' in policy "
+                f"'{pol.policy_key}' v{pol.version} requires absent context attribute '{field_name}'."
+            ),
+            policy_version=pol.version,
+            matched_policy_key=pol.policy_key,
+            matched_rule_id=rule.rule_id,
+        )
+
     if matched_allow is not None:
         pol, rule = matched_allow
         return PolicyEvaluationVerdict(
@@ -210,6 +295,20 @@ def evaluate_policies_deterministically(
             reason=(
                 f"Allowed by rule '{rule.rule_id}' in policy "
                 f"'{pol.policy_key}' v{pol.version}: {rule.description}"
+            ),
+            policy_version=pol.version,
+            matched_policy_key=pol.policy_key,
+            matched_rule_id=rule.rule_id,
+        )
+
+    if missing_allow_ctx is not None:
+        pol, rule, field_name = missing_allow_ctx
+        return PolicyEvaluationVerdict(
+            decision=PolicyDecisionType.DENY,
+            reason_code="MISSING_REQUIRED_CONTEXT",
+            reason=(
+                f"Fail-closed DENY: policy rule '{rule.rule_id}' in policy "
+                f"'{pol.policy_key}' v{pol.version} requires absent context attribute '{field_name}'."
             ),
             policy_version=pol.version,
             matched_policy_key=pol.policy_key,

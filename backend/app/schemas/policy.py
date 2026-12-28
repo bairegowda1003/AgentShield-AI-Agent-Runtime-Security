@@ -20,9 +20,11 @@ from app.schemas.common import (
 POLICY_KEY_PATTERN = re.compile(r"^[a-z0-9-]+$")
 RULE_ID_PATTERN = re.compile(r"^[a-z0-9_-]+$")
 AGENT_REF_PATTERN = re.compile(r"^(?:agt_[0-9a-f]{32}|[a-z0-9-]+)$")
-TOOL_REF_PATTERN = re.compile(r"^[a-z0-9_:-]+$")
+AGENT_EVAL_ID_PATTERN = re.compile(r"^[a-z0-9_-]{3,64}$")
+TOOL_REF_PATTERN = re.compile(r"^[a-z0-9_:-]{2,100}$")
 SCOPE_TOKEN_PATTERN = re.compile(r"^[a-z0-9_:.-]+$")
 RESOURCE_PATTERN = re.compile(r"^[A-Za-z0-9_./:-]+$")
+FINGERPRINT_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 _ALLOWED_CONTEXT_KEYS = frozenset(
     {
@@ -31,6 +33,15 @@ _ALLOWED_CONTEXT_KEYS = frozenset(
         "request.impactLevel",
     }
 )
+
+
+def _reject_control_or_whitespace(value: str, label: str) -> str:
+    """Reject control characters, CR/LF, and any whitespace without silent trimming."""
+    if not value:
+        raise ValueError(f"{label} cannot be blank.")
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in value):
+        raise ValueError(f"{label} cannot contain whitespace or control characters.")
+    return value
 
 
 def _reject_unsafe_token(value: str, label: str) -> str:
@@ -44,6 +55,43 @@ def _reject_unsafe_token(value: str, label: str) -> str:
     if ".." in cleaned.split("/"):
         raise ValueError(f"{label} cannot contain path traversal segments ('..').")
     return cleaned
+
+
+def validate_canonical_resource(value: object, label: str = "Resource") -> str:
+    """
+    Strictly reject non-canonical resource paths rather than silently normalizing them:
+    - blocks CR/LF, control chars, and whitespace
+    - blocks wildcards (*, ?, %, .*) and catch-all tokens (all, any, global)
+    - blocks leading '/', duplicate '//', '.' segments ('./', '/./', '/.'), and '..' segments
+    """
+    if not isinstance(value, str):
+        raise ValueError(f"{label} must be a string.")
+    _reject_control_or_whitespace(value, label)
+    _reject_unsafe_token(value, label)
+    if not RESOURCE_PATTERN.fullmatch(value):
+        raise ValueError(f"{label} contains disallowed characters.")
+    if value.startswith("/"):
+        raise ValueError(f"{label} cannot start with '/'.")
+
+    check_body = value[:-1] if value.endswith("/") else value
+    if not check_body:
+        raise ValueError(f"{label} cannot be a bare '/'.")
+    segments = check_body.split("/")
+    for seg in segments:
+        if not seg:
+            raise ValueError(f"{label} cannot contain empty path segments ('//').")
+        if seg in {".", ".."}:
+            raise ValueError(f"{label} cannot contain non-canonical dot segments ('.' or '..').")
+    return value
+
+
+def is_canonical_resource(value: str) -> bool:
+    """Boolean defense-in-depth helper for PDP runtime evaluation."""
+    try:
+        validate_canonical_resource(value, "Resource")
+        return True
+    except ValueError:
+        return False
 
 
 def _strip_required_text(value: object, label: str = "Field") -> object:
@@ -139,12 +187,10 @@ class PolicyRuleSchema(StrictRequestModel):
         out: list[str] = []
         seen: set[str] = set()
         for raw in items:
-            cleaned = _reject_unsafe_token(raw, "Resource restriction")
-            if not RESOURCE_PATTERN.fullmatch(cleaned):
-                raise ValueError(f"Invalid resource restriction '{raw}'.")
-            if cleaned not in seen:
-                seen.add(cleaned)
-                out.append(cleaned)
+            canonical = validate_canonical_resource(raw, "Resource restriction")
+            if canonical not in seen:
+                seen.add(canonical)
+                out.append(canonical)
         return out
 
     @field_validator("scopes")
@@ -244,7 +290,12 @@ class PolicyAssignmentCreateRequest(StrictRequestModel):
     @field_validator("agent_id", mode="before")
     @classmethod
     def _clean_agent_id(cls, value: object) -> object:
-        return _strip_required_text(value, "agentId")
+        if not isinstance(value, str):
+            raise ValueError("agentId must be a string.")
+        _reject_control_or_whitespace(value, "agentId")
+        if not AGENT_EVAL_ID_PATTERN.fullmatch(value):
+            raise ValueError("agentId contains invalid characters; expected lowercase alphanumeric, '_' or '-'.")
+        return value
 
 
 class PolicyAssignmentResponse(CamelCaseModel):
@@ -326,35 +377,60 @@ class PolicyEvaluateRequest(StrictRequestModel):
     requested_action: SupportedToolAction
     requested_resource: str = Field(min_length=1, max_length=255)
     requested_scope: str = Field(min_length=1, max_length=120)
-    presented_fingerprint: str | None = Field(default=None, max_length=100)
+    presented_fingerprint: str | None = Field(default=None, max_length=71)
     context: dict[str, str] = Field(default_factory=dict)
 
-    @field_validator("agent_id", "tool_id", mode="before")
+    @field_validator("agent_id", mode="before")
     @classmethod
-    def _strip_ids(cls, value: object) -> object:
-        return _strip_required_text(value)
+    def _validate_agent_id(cls, value: object) -> object:
+        if not isinstance(value, str):
+            raise ValueError("agentId must be a string.")
+        _reject_control_or_whitespace(value, "agentId")
+        if not AGENT_EVAL_ID_PATTERN.fullmatch(value):
+            raise ValueError(
+                "agentId must match strict Phase 2B agent identifier format (lowercase a-z, 0-9, '_', '-')."
+            )
+        return value
+
+    @field_validator("tool_id", mode="before")
+    @classmethod
+    def _validate_tool_id(cls, value: object) -> object:
+        if not isinstance(value, str):
+            raise ValueError("toolId must be a string.")
+        _reject_control_or_whitespace(value, "toolId")
+        if not TOOL_REF_PATTERN.fullmatch(value):
+            raise ValueError(
+                "toolId must match strict tool identifier format (lowercase a-z, 0-9, '_', ':', '-')."
+            )
+        return value
+
+    @field_validator("presented_fingerprint", mode="before")
+    @classmethod
+    def _validate_presented_fingerprint(cls, value: object) -> object:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("presentedFingerprint must be a string.")
+        _reject_control_or_whitespace(value, "presentedFingerprint")
+        if not FINGERPRINT_PATTERN.fullmatch(value):
+            raise ValueError("presentedFingerprint must match 'sha256:<64 lowercase hex>'.")
+        return value
 
     @field_validator("requested_resource", mode="before")
     @classmethod
     def _validate_resource(cls, value: object) -> object:
-        cleaned = _strip_required_text(value, "requestedResource")
-        if isinstance(cleaned, str):
-            safe = _reject_unsafe_token(cleaned, "requestedResource")
-            if not RESOURCE_PATTERN.fullmatch(safe):
-                raise ValueError("requestedResource contains disallowed characters.")
-            return safe
-        return cleaned
+        return validate_canonical_resource(value, "requestedResource")
 
     @field_validator("requested_scope", mode="before")
     @classmethod
     def _validate_scope(cls, value: object) -> object:
-        cleaned = _strip_required_text(value, "requestedScope")
-        if isinstance(cleaned, str):
-            safe = _reject_unsafe_token(cleaned, "requestedScope").lower()
-            if not SCOPE_TOKEN_PATTERN.fullmatch(safe):
-                raise ValueError("requestedScope contains disallowed characters.")
-            return safe
-        return cleaned
+        if not isinstance(value, str):
+            raise ValueError("requestedScope must be a string.")
+        _reject_control_or_whitespace(value, "requestedScope")
+        safe = _reject_unsafe_token(value, "requestedScope").lower()
+        if not SCOPE_TOKEN_PATTERN.fullmatch(safe):
+            raise ValueError("requestedScope contains disallowed characters.")
+        return safe
 
     @field_validator("context")
     @classmethod
@@ -363,13 +439,14 @@ class PolicyEvaluateRequest(StrictRequestModel):
             raise ValueError("Context cannot contain more than 10 attributes.")
         sanitized: dict[str, str] = {}
         for k, v in ctx.items():
-            key_clean = k.strip()
-            if key_clean not in _ALLOWED_CONTEXT_KEYS:
+            _reject_control_or_whitespace(k, "context key")
+            if k not in _ALLOWED_CONTEXT_KEYS:
                 raise ValueError(
-                    f"Unsupported evaluation context key '{key_clean}'; "
+                    f"Unsupported evaluation context key '{k}'; "
                     f"allowed keys: {sorted(_ALLOWED_CONTEXT_KEYS)}."
                 )
-            sanitized[key_clean] = _reject_unsafe_token(v, f"context[{key_clean}]")
+            _reject_control_or_whitespace(v, f"context[{k}]")
+            sanitized[k] = _reject_unsafe_token(v, f"context[{k}]")
         return sanitized
 
 

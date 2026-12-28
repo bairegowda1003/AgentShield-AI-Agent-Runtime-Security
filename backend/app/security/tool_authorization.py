@@ -56,7 +56,7 @@ def verify_tool_authorization(
             reason=f"Tool authorization for '{agent_tool.tool_name}' has been revoked.",
         )
 
-    if grant.expires_at is not None and to_canonical_utc(grant.expires_at) < to_canonical_utc(now):
+    if grant.expires_at is not None and to_canonical_utc(grant.expires_at) <= to_canonical_utc(now):
         return ToolAuthorizationCheckResult(
             allowed=False,
             reason_code="TOOL_AUTHORIZATION_EXPIRED",

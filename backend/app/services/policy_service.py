@@ -43,6 +43,11 @@ from app.security.tool_authorization import verify_tool_authorization
 logger = logging.getLogger("agentshield.policy")
 
 
+def _safe_log_token(value: str) -> str:
+    """Strip CR/LF and non-printable characters before emitting any identifier to logs."""
+    return "".join(ch if 32 <= ord(ch) < 127 else "_" for ch in value)
+
+
 def _get_policy_or_404(db: Session, policy_id: str) -> SecurityPolicy:
     policy = db.execute(
         select(SecurityPolicy).where(SecurityPolicy.id == policy_id)
@@ -69,7 +74,7 @@ def _resolve_agent_tool_or_404(db: Session, agent_id: str, tool_id: str) -> Agen
     agent_tool = db.execute(
         select(AgentTool).where(
             AgentTool.agent_id == agent_id,
-            or_(AgentTool.id == tool_id, AgentTool.tool_name == tool_id),
+            or_(AgentTool.id == tool_id, AgentTool.tool_name == tool_id.lower()),
         )
     ).scalar_one_or_none()
     if agent_tool is None:
@@ -432,16 +437,16 @@ def _persist_decision(
     row = PolicyDecision(
         id=generate_entity_id("pdr"),
         decision_id=decision_id,
-        agent_id=agent_id[:64],
-        tool_id=tool_id[:100],
+        agent_id=agent_id,
+        tool_id=tool_id,
         requested_action=requested_action,
-        requested_resource=requested_resource[:255],
+        requested_resource=requested_resource,
         decision=decision.value,
         reason_code=reason_code,
         reason=reason[:500],
         policy_version=policy_version,
         evaluated_at=evaluated_at,
-        request_id=request_id[:64],
+        request_id=request_id,
     )
     db.add(row)
     db.commit()
@@ -566,7 +571,7 @@ def evaluate_agent_tool_request(
         logger.error(
             "Policy evaluation failed closed error_type=%s request_id=%s",
             exc.__class__.__name__,
-            request_id,
+            _safe_log_token(request_id),
         )
         record = _persist_decision(
             db,
@@ -587,9 +592,9 @@ def evaluate_agent_tool_request(
 
     logger.info(
         "Policy decision decisionId=%s agentId=%s toolId=%s decision=%s reasonCode=%s",
-        record.decision_id,
-        record.agent_id,
-        record.tool_id,
+        _safe_log_token(record.decision_id),
+        _safe_log_token(record.agent_id),
+        _safe_log_token(record.tool_id),
         record.decision,
         record.reason_code,
     )
