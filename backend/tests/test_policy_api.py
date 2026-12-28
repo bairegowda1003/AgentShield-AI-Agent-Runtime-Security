@@ -1,10 +1,16 @@
 import base64
+from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
-from app.security.operator_auth import OperatorPrincipal, require_operator_admin
+from app.security.operator_auth import (
+    OperatorPrincipal,
+    PepPrincipal,
+    require_operator_admin,
+    require_pep_service_auth,
+)
 
 
 def _register_and_verify_via_api(client: TestClient, slug: str) -> tuple[str, str]:
@@ -66,7 +72,7 @@ def _valid_policy_payload(policy_key: str, agent_slug: str) -> dict:
     }
 
 
-def test_policy_and_tool_management_routes_fail_closed_501_without_operator_auth(
+def test_policy_evaluation_and_decision_routes_fail_closed_501_without_auth(
     client: TestClient,
 ) -> None:
     agent_id, _ = _register_and_verify_via_api(client, "mgmt-auth-agent")
@@ -91,11 +97,47 @@ def test_policy_and_tool_management_routes_fail_closed_501_without_operator_auth
             f"/api/v1/agents/{agent_id}/tools/web_search/revoke",
             {"reason": "Unauthenticated revoke probe"},
         ),
+        (
+            "POST",
+            "/api/v1/policy/evaluate",
+            {
+                "agentId": agent_id,
+                "toolId": "web_search",
+                "requestedAction": "SEARCH",
+                "requestedResource": "docs/public/index",
+                "requestedScope": "search:public_web",
+            },
+        ),
+        ("GET", "/api/v1/policy/decisions", None),
+        ("GET", "/api/v1/policy/decisions/dec_00000000000000000000000000000000", None),
     ]
 
     for method, path, body in unauth_calls:
         res = client.request(method, path, json=body)
         assert res.status_code == 501, f"Expected 501 for {method} {path}, got {res.status_code}"
+
+    # Verify failed-closed unauthenticated POST /policy/evaluate created ZERO PolicyDecision rows
+    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
+        operator_id="audit-reader",
+        role="ADMIN",
+    )
+    try:
+        assert client.get("/api/v1/policy/decisions").json() == []
+        # Operator admin override alone must NOT bypass separate PEP auth on /policy/evaluate
+        pep_blocked = client.post(
+            "/api/v1/policy/evaluate",
+            json={
+                "agentId": agent_id,
+                "toolId": "web_search",
+                "requestedAction": "SEARCH",
+                "requestedResource": "docs/public/index",
+                "requestedScope": "search:public_web",
+            },
+        )
+        assert pep_blocked.status_code == 501
+        assert client.get("/api/v1/policy/decisions").json() == []
+    finally:
+        client.app.dependency_overrides.pop(require_operator_admin, None)
 
 
 def test_policy_api_end_to_end_management_evaluation_validation_and_audit(
@@ -107,8 +149,12 @@ def test_policy_api_end_to_end_management_evaluation_validation_and_audit(
         operator_id="admin-op-01",
         role="ADMIN",
     )
+    client.app.dependency_overrides[require_pep_service_auth] = lambda: PepPrincipal(
+        service_id="pep-gateway-01",
+        environment="test",
+    )
     try:
-        # Validation checks (wildcards, unsupported actions, extra fields)
+        # Validation checks (wildcards, unsupported actions, extra fields, non-canonical resource paths)
         bad_wildcard = _valid_policy_payload("bad-wild", "api-e2e-agent")
         bad_wildcard["policyDefinition"]["rules"][0]["tools"] = ["*"]
         assert client.post("/api/v1/policies", json=bad_wildcard).status_code == 422
@@ -116,6 +162,11 @@ def test_policy_api_end_to_end_management_evaluation_validation_and_audit(
         bad_action = _valid_policy_payload("bad-act", "api-e2e-agent")
         bad_action["policyDefinition"]["rules"][0]["actions"] = ["SHELL_EXEC"]
         assert client.post("/api/v1/policies", json=bad_action).status_code == 422
+
+        for non_canon in ("reports/./secret.csv", "reports//secret.csv", "reports/public/."):
+            bad_res = _valid_policy_payload("bad-res-path", "api-e2e-agent")
+            bad_res["policyDefinition"]["rules"][0]["resources"] = [non_canon]
+            assert client.post("/api/v1/policies", json=bad_res).status_code == 422
 
         # Create policy (INACTIVE v1)
         create_res = client.post(
@@ -172,7 +223,66 @@ def test_policy_api_end_to_end_management_evaluation_validation_and_audit(
         assert auth_res.json()["authorizationStatus"] == "AUTHORIZED"
         assert auth_res.json()["grantedBy"] == "admin-op-01"
 
-        # Evaluate via HTTP POST /api/v1/policy/evaluate -> ALLOW
+        # M-03: Invalid identifiers, CRLF/whitespace injection, and non-canonical paths rejected cleanly (422)
+        for bad_agent in ("bad id", "agt_1\ninjected", "agt_1\r\n", "bad!agent"):
+            r_bad_agent = client.post(
+                "/api/v1/policy/evaluate",
+                json={
+                    "agentId": bad_agent,
+                    "toolId": "web_search",
+                    "requestedAction": "SEARCH",
+                    "requestedResource": "docs/public/getting-started",
+                    "requestedScope": "search:public_web",
+                },
+            )
+            assert r_bad_agent.status_code == 422
+
+        for bad_tool in ("web search", "web_search\n", "tool$bad", "web_search\x00"):
+            r_bad_tool = client.post(
+                "/api/v1/policy/evaluate",
+                json={
+                    "agentId": agent_id,
+                    "toolId": bad_tool,
+                    "requestedAction": "SEARCH",
+                    "requestedResource": "docs/public/getting-started",
+                    "requestedScope": "search:public_web",
+                },
+            )
+            assert r_bad_tool.status_code == 422
+
+        for bad_resource in ("docs/public/./getting-started", "docs//public/getting-started", "docs/public/."):
+            r_bad_res = client.post(
+                "/api/v1/policy/evaluate",
+                json={
+                    "agentId": agent_id,
+                    "toolId": "web_search",
+                    "requestedAction": "SEARCH",
+                    "requestedResource": bad_resource,
+                    "requestedScope": "search:public_web",
+                },
+            )
+            assert r_bad_res.status_code == 422
+
+        # M-03: Malformed / oversized X-Request-ID header must be replaced with valid UUID
+        sanitized_eval = client.post(
+            "/api/v1/policy/evaluate",
+            headers={"X-Request-ID": "bad request id; drop table"},
+            json={
+                "agentId": agent_id,
+                "toolId": "web_search",
+                "requestedAction": "SEARCH",
+                "requestedResource": "docs/public/getting-started",
+                "requestedScope": "search:public_web",
+                "presentedFingerprint": fingerprint,
+            },
+        )
+        assert sanitized_eval.status_code == 200
+        returned_req_id = sanitized_eval.json()["requestId"]
+        assert returned_req_id != "bad request id; drop table"
+        assert str(UUID(returned_req_id)) == returned_req_id
+        assert sanitized_eval.headers["X-Request-ID"] == returned_req_id
+
+        # Evaluate via authenticated PEP with valid X-Request-ID -> ALLOW
         eval_res = client.post(
             "/api/v1/policy/evaluate",
             headers={"X-Request-ID": "req-http-e2e-001"},
@@ -194,7 +304,7 @@ def test_policy_api_end_to_end_management_evaluation_validation_and_audit(
 
         # Decision audit lookup
         decisions = client.get("/api/v1/policy/decisions", params={"agentId": agent_id}).json()
-        assert len(decisions) == 1
+        assert len(decisions) == 2
         assert client.get(f"/api/v1/policy/decisions/{ev['decisionId']}").status_code == 200
 
         # Revoke tool & deactivate policy
@@ -210,3 +320,4 @@ def test_policy_api_end_to_end_management_evaluation_validation_and_audit(
         assert deact_res.json()["status"] == "INACTIVE"
     finally:
         client.app.dependency_overrides.pop(require_operator_admin, None)
+        client.app.dependency_overrides.pop(require_pep_service_auth, None)

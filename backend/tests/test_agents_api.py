@@ -331,54 +331,106 @@ def test_patch_metadata_validation_whitespace_rejection_and_scope_limits(
     created = client.post("/api/v1/agents", json=_base_payload("patch-target-agent", pub_pem)).json()
     agent_id = created["id"]
 
-    # Whitespace-only PATCH values must be rejected (422) on all required metadata text fields
-    for field in ("name", "owner", "department", "purpose", "permissionsSummary"):
-        ws_resp = client.patch(f"/api/v1/agents/{agent_id}", json={field: "          "})
-        assert ws_resp.status_code == 422
-
-    # Spoofed/extra immutable fields rejected on PATCH (422)
-    for forbidden_patch in ({"identityVerified": True}, {"publicKeyPem": pub_pem}, {"status": "ACTIVE"}):
-        assert client.patch(f"/api/v1/agents/{agent_id}", json=forbidden_patch).status_code == 422
-
-    # Oversized PATCH permission scope rejected explicitly (422)
+    priv_h03, pub_h03, _ = _gen_keypair_pem()
+    h03_agent = client.post("/api/v1/agents", json=_base_payload("h03-protected-agent", pub_h03)).json()
+    h03_id = h03_agent["id"]
+    ch_h03 = client.post(f"/api/v1/agents/{h03_id}/challenge").json()
     assert (
-        client.patch(
-            f"/api/v1/agents/{agent_id}",
+        client.post(
+            f"/api/v1/agents/{h03_id}/verify",
             json={
-                "assignedTools": ["web_search"],
-                "requestedPermissions": ["scope:one_" + "a" * 55, "scope:two_" + "b" * 55],
+                "challengeId": ch_h03["challengeId"],
+                "challenge": ch_h03["challenge"],
+                "signature": _sign(priv_h03, ch_h03["challenge"]),
             },
         ).status_code
-        == 422
+        == 200
     )
 
-    # Valid PATCH succeeds and preserves REQUESTED authorization status on tools
-    patch_ok = client.patch(
-        f"/api/v1/agents/{agent_id}",
-        json={
-            "name": "  Updated Agent Display  ",
-            "owner": "  Arjun Menon ",
-            "assignedTools": ["web_search", "siem_query"],
-            "requestedPermissions": ["search:public_web", "siem:telemetry_read"],
-            "permissionsSummary": "  Updated read-only telemetry scope.  ",
-        },
-    )
-    assert patch_ok.status_code == 200
-    body = patch_ok.json()
-    assert body["name"] == "Updated Agent Display"
-    assert body["owner"] == "Arjun Menon"
-    assert body["permissionsSummary"] == "Updated read-only telemetry scope."
-    assert body["assignedTools"] == ["web_search", "siem_query"]
-
-    detail = client.get(f"/api/v1/agents/{agent_id}").json()
-    assert all(t["authorizationStatus"] == "REQUESTED" for t in detail["toolManifest"])
-
-    # Revoked agent rejects PATCH with 409
     client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
         operator_id="test-sec-admin",
         role="ADMIN",
     )
     try:
+        grant_res = client.post(
+            f"/api/v1/agents/{h03_id}/tools/web_search/authorize",
+            json={"permissionScopes": ["search:public_web"]},
+        )
+        assert grant_res.status_code == 200
+    finally:
+        client.app.dependency_overrides.pop(require_operator_admin, None)
+
+    # H-03: Unauthenticated PATCH must fail closed with 501 and leave attributes, tools, and grants intact
+    unauth_patch = client.patch(
+        f"/api/v1/agents/{h03_id}",
+        json={
+            "riskTier": "LOW",
+            "department": "Security",
+            "modelProvider": "Anthropic",
+            "assignedTools": ["malicious_unlisted_tool"],
+            "requestedPermissions": ["admin:all"],
+        },
+    )
+    assert unauth_patch.status_code == 501
+    after_unauth = client.get(f"/api/v1/agents/{h03_id}").json()
+    assert after_unauth["riskTier"] == "MODERATE"
+    assert after_unauth["department"] == "Platform Security"
+    assert after_unauth["modelProvider"] == "Ollama"
+    assert after_unauth["assignedTools"] == ["kb_public_lookup", "web_search"]
+
+    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
+        operator_id="test-sec-admin",
+        role="ADMIN",
+    )
+    try:
+        tools_after = client.get(f"/api/v1/agents/{h03_id}/tools").json()
+        ws_tool = next(t for t in tools_after if t["toolName"] == "web_search")
+        assert ws_tool["authorization"] is not None
+        assert ws_tool["authorization"]["authorizationStatus"] == "AUTHORIZED"
+
+        # Whitespace-only PATCH values must be rejected (422) on all required metadata text fields
+        for field in ("name", "owner", "department", "purpose", "permissionsSummary"):
+            ws_resp = client.patch(f"/api/v1/agents/{agent_id}", json={field: "          "})
+            assert ws_resp.status_code == 422
+
+        # Spoofed/extra immutable fields rejected on PATCH (422)
+        for forbidden_patch in ({"identityVerified": True}, {"publicKeyPem": pub_pem}, {"status": "ACTIVE"}):
+            assert client.patch(f"/api/v1/agents/{agent_id}", json=forbidden_patch).status_code == 422
+
+        # Oversized PATCH permission scope rejected explicitly (422)
+        assert (
+            client.patch(
+                f"/api/v1/agents/{agent_id}",
+                json={
+                    "assignedTools": ["web_search"],
+                    "requestedPermissions": ["scope:one_" + "a" * 55, "scope:two_" + "b" * 55],
+                },
+            ).status_code
+            == 422
+        )
+
+        # Valid authenticated PATCH succeeds and preserves REQUESTED authorization status on tools
+        patch_ok = client.patch(
+            f"/api/v1/agents/{agent_id}",
+            json={
+                "name": "  Updated Agent Display  ",
+                "owner": "  Arjun Menon ",
+                "assignedTools": ["web_search", "siem_query"],
+                "requestedPermissions": ["search:public_web", "siem:telemetry_read"],
+                "permissionsSummary": "  Updated read-only telemetry scope.  ",
+            },
+        )
+        assert patch_ok.status_code == 200
+        body = patch_ok.json()
+        assert body["name"] == "Updated Agent Display"
+        assert body["owner"] == "Arjun Menon"
+        assert body["permissionsSummary"] == "Updated read-only telemetry scope."
+        assert body["assignedTools"] == ["web_search", "siem_query"]
+
+        detail = client.get(f"/api/v1/agents/{agent_id}").json()
+        assert all(t["authorizationStatus"] == "REQUESTED" for t in detail["toolManifest"])
+
+        # Revoked agent rejects PATCH with 409
         assert (
             client.post(
                 f"/api/v1/agents/{agent_id}/revoke",

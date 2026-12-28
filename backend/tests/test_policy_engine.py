@@ -29,6 +29,8 @@ from app.schemas.policy import (
     ToolAuthorizeRequest,
 )
 from app.security.ed25519_identity import to_canonical_utc
+from app.security.policy_engine import evaluate_policies_deterministically
+from app.security.tool_authorization import verify_tool_authorization
 from app.services import agent_service, policy_service
 
 
@@ -406,7 +408,22 @@ def test_deny_overrides_allow_approval_required_mismatches_and_versioning(
     assert scope_mismatch.decision == PolicyDecisionType.DENY
     assert scope_mismatch.reason_code == "SCOPE_MISMATCH"
 
-    # Policy version increment tracked in decision audit record
+    # Omitting context when active approval rule inspects request.sensitivity fails closed (M-01)
+    missing_ctx_res = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource="reports/q4/summary.csv",
+            requested_scope="egress:csv_review_gated",
+        ),
+        request_id="req-missing-ctx",
+    )
+    assert missing_ctx_res.decision == PolicyDecisionType.DENY
+    assert missing_ctx_res.reason_code == "MISSING_REQUIRED_CONTEXT"
+
+    # Policy version increment tracked in decision audit record when explicit safe context supplied
     updated_pol = policy_service.update_policy(
         db_session,
         allow_pol.id,
@@ -421,6 +438,7 @@ def test_deny_overrides_allow_approval_required_mismatches_and_versioning(
             requested_action=SupportedToolAction.EXPORT,
             requested_resource="reports/q4/summary.csv",
             requested_scope="egress:csv_review_gated",
+            context={"request.sensitivity": "public"},
         ),
         request_id="req-v2",
     )
@@ -640,3 +658,435 @@ def test_invalid_policy_schema_rejections_and_unexpected_exception_fails_closed(
     stored = policy_service.get_policy_decision(db_session, res.decision_id)
     assert stored.decision == PolicyDecisionType.DENY
     assert stored.request_id == "req-boom-fail-closed"
+
+
+def test_h01_resource_path_canonicalization_and_segment_prefix_defense(
+    db_session: Session,
+    test_settings: Settings,
+) -> None:
+    non_canonical_paths = [
+        "./reports/file.csv",
+        "reports/./restricted/payroll.csv",
+        "reports//restricted/payroll.csv",
+        "reports/public/.",
+        "reports/public/./",
+        "reports/public//",
+        "/reports/public/file.csv",
+        "reports/../secret/payroll.csv",
+        "reports/public file.csv",
+        "reports/public\nfile.csv",
+    ]
+    for bad_path in non_canonical_paths:
+        with pytest.raises(ValidationError):
+            PolicyRuleSchema(
+                rule_id="bad-path",
+                effect=PolicyDecisionType.ALLOW,
+                description="Non-canonical path test",
+                agents=["agent-a"],
+                tools=["web_search"],
+                actions=[SupportedToolAction.READ],
+                resources=[bad_path],
+                scopes=["read:docs"],
+            )
+        with pytest.raises(ValidationError):
+            PolicyEvaluateRequest(
+                agent_id="agent-a",
+                tool_id="web_search",
+                requested_action=SupportedToolAction.READ,
+                requested_resource=bad_path,
+                requested_scope="read:docs",
+            )
+
+    agent = _gen_verified_agent(db_session, test_settings, "h01-path-agent")
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=agent.id,
+        tool_id="export_csv_report",
+        payload=ToolAuthorizeRequest(permission_scopes=["egress:csv_review_gated"]),
+        granted_by="sec-admin",
+    )
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="h01-allow-reports",
+        agent_id=agent.id,
+        priority=10,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="allow-reports-tree",
+                effect=PolicyDecisionType.ALLOW,
+                description="Allow reports directory prefix",
+                agents=[agent.slug],
+                tools=["export_csv_report"],
+                actions=[SupportedToolAction.EXPORT],
+                resources=["reports/"],
+                scopes=["egress:csv_review_gated"],
+            )
+        ],
+    )
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="h01-deny-restricted",
+        agent_id=agent.id,
+        priority=20,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="deny-restricted-subdir",
+                effect=PolicyDecisionType.DENY,
+                description="Deny restricted subdirectory",
+                agents=[agent.slug],
+                tools=["export_csv_report"],
+                actions=[SupportedToolAction.EXPORT],
+                resources=["reports/restricted/"],
+                scopes=["egress:csv_review_gated"],
+            )
+        ],
+    )
+
+    # Defense-in-depth inside engine: model_construct bypassing schema still fails closed on non-canonical paths
+    from app.models.agent import AgentTool
+    from app.models.policy import SecurityPolicy
+
+    agent_row = db_session.get(Agent, agent.id)
+    tool_row = db_session.query(AgentTool).filter_by(agent_id=agent.id, tool_name="export_csv_report").one()
+    pol_rows = db_session.query(SecurityPolicy).all()
+
+    for bypass_attempt in (
+        "reports/./restricted/payroll.csv",
+        "reports//restricted/payroll.csv",
+        "reports/restricted/.",
+    ):
+        verdict = evaluate_policies_deterministically(
+            agent=agent_row,
+            agent_tool=tool_row,
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource=bypass_attempt,
+            requested_scope="egress:csv_review_gated",
+            context={},
+            policies=pol_rows,
+        )
+        assert verdict.decision == PolicyDecisionType.DENY
+        assert verdict.reason_code == "INVALID_RESOURCE_PATH"
+
+    # Segment-aware prefix matching must NOT allow 'reports-old/file.csv' under 'reports/'
+    sibling_path = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource="reports-old/file.csv",
+            requested_scope="egress:csv_review_gated",
+        ),
+        request_id="req-sibling",
+    )
+    assert sibling_path.decision == PolicyDecisionType.DENY
+    assert sibling_path.reason_code == "RESOURCE_MISMATCH"
+
+    # Case preservation: ALLOW on 'reports/' must NOT match 'Reports/summary.csv'
+    mixed_case = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="export_csv_report",
+            requested_action=SupportedToolAction.EXPORT,
+            requested_resource="Reports/summary.csv",
+            requested_scope="egress:csv_review_gated",
+        ),
+        request_id="req-case",
+    )
+    assert mixed_case.decision == PolicyDecisionType.DENY
+    assert mixed_case.reason_code == "RESOURCE_MISMATCH"
+
+
+def test_m01_all_condition_operators_and_missing_context_fail_closed(
+    db_session: Session,
+    test_settings: Settings,
+) -> None:
+    agent = _gen_verified_agent(db_session, test_settings, "m01-cond-agent", risk_tier="MODERATE")
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=agent.id,
+        tool_id="web_search",
+        payload=ToolAuthorizeRequest(permission_scopes=["search:public_web"]),
+        granted_by="sec-admin",
+    )
+
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="m01-base-allow",
+        agent_id=agent.id,
+        priority=10,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="allow-finance-starts",
+                effect=PolicyDecisionType.ALLOW,
+                description="Allow Finance agents on prod prefix",
+                agents=[agent.slug],
+                tools=["web_search"],
+                actions=[SupportedToolAction.SEARCH],
+                resources=["docs/public/"],
+                scopes=["search:public_web"],
+                conditions=[
+                    PolicyRuleConditionSchema(
+                        field=RuleConditionField.AGENT_DEPARTMENT,
+                        operator=RuleConditionOperator.EQUALS,
+                        value="Finance",
+                    ),
+                    PolicyRuleConditionSchema(
+                        field=RuleConditionField.AGENT_MODEL_PROVIDER,
+                        operator=RuleConditionOperator.IN,
+                        value=["Ollama", "vLLM"],
+                    ),
+                    PolicyRuleConditionSchema(
+                        field=RuleConditionField.AGENT_RISK_TIER,
+                        operator=RuleConditionOperator.STARTS_WITH,
+                        value="MOD",
+                    ),
+                ],
+            )
+        ],
+    )
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="m01-deny-non-sandbox",
+        agent_id=agent.id,
+        priority=20,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="deny-non-sandbox",
+                effect=PolicyDecisionType.DENY,
+                description="Deny outside sandbox",
+                agents=[agent.slug],
+                tools=["web_search"],
+                actions=[SupportedToolAction.SEARCH],
+                resources=["docs/public/"],
+                scopes=["search:public_web"],
+                conditions=[
+                    PolicyRuleConditionSchema(
+                        field=RuleConditionField.REQUEST_ENVIRONMENT,
+                        operator=RuleConditionOperator.NOT_EQUALS,
+                        value="sandbox",
+                    )
+                ],
+            )
+        ],
+    )
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="m01-review-sensitivity",
+        agent_id=agent.id,
+        priority=30,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="review-non-public",
+                effect=PolicyDecisionType.REQUIRE_APPROVAL,
+                description="Require review unless sensitivity is public",
+                agents=[agent.slug],
+                tools=["web_search"],
+                actions=[SupportedToolAction.SEARCH],
+                resources=["docs/public/"],
+                scopes=["search:public_web"],
+                conditions=[
+                    PolicyRuleConditionSchema(
+                        field=RuleConditionField.REQUEST_SENSITIVITY,
+                        operator=RuleConditionOperator.NOT_IN,
+                        value=["public"],
+                    )
+                ],
+            )
+        ],
+    )
+
+    # 1. Missing both request.environment & request.sensitivity -> fail closed DENY (MISSING_REQUIRED_CONTEXT), never ALLOW
+    missing_both = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/guide",
+            requested_scope="search:public_web",
+        ),
+        request_id="req-m01-none",
+    )
+    assert missing_both.decision == PolicyDecisionType.DENY
+    assert missing_both.reason_code == "MISSING_REQUIRED_CONTEXT"
+
+    # 2. Present safe context (sandbox + public) satisfies both negative checks cleanly -> ALLOW
+    present_safe = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/guide",
+            requested_scope="search:public_web",
+            context={"request.environment": "sandbox", "request.sensitivity": "public"},
+        ),
+        request_id="req-m01-ok",
+    )
+    assert present_safe.decision == PolicyDecisionType.ALLOW
+
+    # 3. Missing request.sensitivity when environment=sandbox -> REQUIRE_APPROVAL rule missing context -> DENY
+    missing_sens = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/guide",
+            requested_scope="search:public_web",
+            context={"request.environment": "sandbox"},
+        ),
+        request_id="req-m01-miss-sens",
+    )
+    assert missing_sens.decision == PolicyDecisionType.DENY
+    assert missing_sens.reason_code == "MISSING_REQUIRED_CONTEXT"
+
+    # 4. Present confidential sensitivity -> REQUIRE_APPROVAL
+    conf_res = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/guide",
+            requested_scope="search:public_web",
+            context={"request.environment": "sandbox", "request.sensitivity": "confidential"},
+        ),
+        request_id="req-m01-conf",
+    )
+    assert conf_res.decision == PolicyDecisionType.REQUIRE_APPROVAL
+
+    # 5. Present production environment -> EXPLICIT_POLICY_DENY via NOT_EQUALS
+    prod_res = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/guide",
+            requested_scope="search:public_web",
+            context={"request.environment": "production", "request.sensitivity": "public"},
+        ),
+        request_id="req-m01-prod",
+    )
+    assert prod_res.decision == PolicyDecisionType.DENY
+    assert prod_res.reason_code == "EXPLICIT_POLICY_DENY"
+
+    # 6. ALLOW-only rule requiring an absent context attribute -> MISSING_REQUIRED_CONTEXT (never ALLOW)
+    agent_allow_ctx = _gen_verified_agent(db_session, test_settings, "m01-allow-ctx-agent")
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=agent_allow_ctx.id,
+        tool_id="web_search",
+        payload=ToolAuthorizeRequest(permission_scopes=["search:public_web"]),
+        granted_by="sec-admin",
+    )
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="m01-allow-req-env",
+        agent_id=agent_allow_ctx.id,
+        priority=10,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="allow-sandbox-only",
+                effect=PolicyDecisionType.ALLOW,
+                description="Allow only in sandbox environment",
+                agents=[agent_allow_ctx.slug],
+                tools=["web_search"],
+                actions=[SupportedToolAction.SEARCH],
+                resources=["docs/public/"],
+                scopes=["search:public_web"],
+                conditions=[
+                    PolicyRuleConditionSchema(
+                        field=RuleConditionField.REQUEST_ENVIRONMENT,
+                        operator=RuleConditionOperator.EQUALS,
+                        value="sandbox",
+                    )
+                ],
+            )
+        ],
+    )
+    allow_missing_ctx = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent_allow_ctx.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/guide",
+            requested_scope="search:public_web",
+        ),
+        request_id="req-m01-allow-miss",
+    )
+    assert allow_missing_ctx.decision == PolicyDecisionType.DENY
+    assert allow_missing_ctx.reason_code == "MISSING_REQUIRED_CONTEXT"
+
+
+def test_l01_exact_expiration_boundary_is_expired(
+    db_session: Session,
+    test_settings: Settings,
+    monkeypatch,
+) -> None:
+    agent = _gen_verified_agent(db_session, test_settings, "l01-expiry-agent")
+    policy_service.authorize_agent_tool(
+        db_session,
+        agent_id=agent.id,
+        tool_id="web_search",
+        payload=ToolAuthorizeRequest(permission_scopes=["search:public_web"]),
+        granted_by="sec-admin",
+    )
+    _create_active_assigned_policy(
+        db_session,
+        policy_key="l01-allow",
+        agent_id=agent.id,
+        priority=10,
+        rules=[
+            PolicyRuleSchema(
+                rule_id="r1",
+                effect=PolicyDecisionType.ALLOW,
+                description="Allow search",
+                agents=[agent.slug],
+                tools=["web_search"],
+                actions=[SupportedToolAction.SEARCH],
+                resources=["docs/public/"],
+                scopes=["search:public_web"],
+            )
+        ],
+    )
+
+    fixed_now = to_canonical_utc(utc_now())
+    grant = db_session.query(ToolAuthorization).filter_by(agent_id=agent.id).one()
+    grant.expires_at = fixed_now
+    db_session.commit()
+
+    # Exact unit boundary check: expires_at == now MUST be denied
+    from app.models.agent import AgentTool
+
+    tool_row = db_session.query(AgentTool).filter_by(agent_id=agent.id, tool_name="web_search").one()
+    unit_res = verify_tool_authorization(
+        agent_tool=tool_row,
+        grant=grant,
+        requested_scope="search:public_web",
+        now=fixed_now,
+    )
+    assert unit_res.allowed is False
+    assert unit_res.reason_code == "TOOL_AUTHORIZATION_EXPIRED"
+
+    # Service-level check at exact boundary freezes clock to fixed_now
+    monkeypatch.setattr(policy_service, "utc_now", lambda: fixed_now)
+    svc_res = policy_service.evaluate_agent_tool_request(
+        db_session,
+        PolicyEvaluateRequest(
+            agent_id=agent.id,
+            tool_id="web_search",
+            requested_action=SupportedToolAction.SEARCH,
+            requested_resource="docs/public/guide",
+            requested_scope="search:public_web",
+        ),
+        request_id="req-exact-expiry",
+    )
+    assert svc_res.decision == PolicyDecisionType.DENY
+    assert svc_res.reason_code == "TOOL_AUTHORIZATION_EXPIRED"
+    db_session.refresh(grant)
+    assert grant.authorization_status == "EXPIRED"

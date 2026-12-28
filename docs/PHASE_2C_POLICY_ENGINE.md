@@ -21,7 +21,8 @@ Phase 2C adds a deterministic **Policy Enforcement Point (PEP)** and **Policy De
    - Evaluates **only** `ACTIVE` `SecurityPolicy` records explicitly linked to the agent through `ACTIVE` `PolicyAssignment` rows, sorted deterministically by `(priority ASC, policy_key ASC)`.
    - Uses pure structured Python rule matching and predicate comparisons (`EQUALS`, `NOT_EQUALS`, `IN`, `NOT_IN`, `STARTS_WITH`) against validated agent/context fields. **Zero `eval()`, `exec()`, dynamic expression strings, or LLM calls** are used.
 4. **Audit Persistence (`PolicyDecision`) — Phase 2C:**
-   - Every evaluation—including identity denials, missing grants, policy denials, approval holds, allows, and caught internal evaluation failures—persists an immutable audit record (`PolicyDecision`) tagged with `requestId` (`X-Request-ID`).
+   - Every executed evaluation—including identity denials, missing grants, policy denials, approval holds, allows, and caught internal evaluation failures—persists a `PolicyDecision` record tagged with `requestId` (`X-Request-ID`).
+   - **Planned Phase 2D Integrity Upgrade:** Phase 2C `PolicyDecision` records do **not yet** carry a cryptographic SHA-256 hash chain; tamper-evident hash-chained audit logs remain a planned Phase 2D milestone, and current records must not be claimed tamper-evident.
 
 ---
 
@@ -42,11 +43,12 @@ Migration revision `20261227_0003` ([20261227_0003_policy_engine_tables.py](file
 
 Validated by [policy.py](file:///c:/Users/BAIRE%20GOWDA/Downloads/AgentShield/backend/app/schemas/policy.py) with `extra="forbid"` (`StrictRequestModel`) and strict sanitization:
 
-- **Forbidden patterns:** Implicit wildcards (`*`, `?`, `%`, `.*`), unsafe catch-all tokens (`all`, `any`, `global`), path traversal segments (`..`), whitespace-only strings, and unsupported actions or context keys are rejected with HTTP `422`.
+- **Forbidden & Non-Canonical Resource Patterns:** Implicit wildcards (`*`, `?`, `%`, `.*`), unsafe catch-all tokens (`all`, `any`, `global`), leading `/`, `./` dot segments, duplicate slashes (`//`), trailing `/.`, `..` traversal segments, whitespace/CR/LF/control characters, and unsupported actions or context keys are rejected cleanly with HTTP `422` (never silently normalized into allowed paths).
+- **Strict Identifiers & Request Correlation:** `PolicyEvaluateRequest` enforces strict Phase 2B-aligned `agentId` (`^[a-z0-9_-]{3,64}$`), `toolId` (`^[a-z0-9_:-]{2,100}$`), and `presentedFingerprint` (`^sha256:[0-9a-f]{64}$`) patterns without silent trimming/truncation, rejecting CR/LF/whitespace injection. `RequestContextMiddleware` validates incoming `X-Request-ID` against `^[A-Za-z0-9._-]{1,64}$` and substitutes a fresh UUID whenever invalid or malformed.
 - **Supported `requestedAction` values:** `READ`, `SEARCH`, `QUERY`, `EXPORT`, `SEND`, `WRITE`, `EXECUTE`, `DELETE`, `QUARANTINE`.
 - **Supported condition fields:** `agent.riskTier`, `agent.department`, `agent.modelProvider`, `request.environment`, `request.sensitivity`, `request.impactLevel`.
 - **Supported condition operators:** `EQUALS`, `NOT_EQUALS`, `IN`, `NOT_IN`, `STARTS_WITH`.
-- **Resource matching:** Exact match (`finance/q4-summary.csv`) or explicit directory prefix ending with `/` (`reports/public/`).
+- **Resource matching:** Exact case-sensitive match (`finance/q4-summary.csv`) or segment-aware directory prefix ending with `/` (`reports/` matches `reports/q4/summary.csv` and `reports/`, never `reports-old/summary.csv`). Non-canonical paths also fail closed inside `policy_engine.py` (`INVALID_RESOURCE_PATH`).
 
 ### Example Policy Definition (`ALLOW`, `DENY`, `REQUIRE_APPROVAL`)
 
@@ -124,13 +126,14 @@ Validated by [policy.py](file:///c:/Users/BAIRE%20GOWDA/Downloads/AgentShield/ba
    - Unbound tool -> `DENY` (`UNKNOWN_TOOL`)
    - No explicit `ToolAuthorization` grant -> `DENY` (`TOOL_NOT_AUTHORIZED`)
    - Revoked grant -> `DENY` (`TOOL_AUTHORIZATION_REVOKED`)
-   - Past `expiresAt` or `EXPIRED` grant -> persists `EXPIRED`, returns `DENY` (`TOOL_AUTHORIZATION_EXPIRED`)
+   - Past or exact-boundary (`expiresAt <= now`) or `EXPIRED` grant -> persists `EXPIRED`, returns `DENY` (`TOOL_AUTHORIZATION_EXPIRED`)
    - Requested scope not in `grant.permission_scope` -> `DENY` (`SCOPE_MISMATCH`)
 3. **Gate 3 — Explicit Policy Assignment Lookup:**
    - Zero `ACTIVE` assigned policies -> `DENY` (`NO_ACTIVE_POLICY`)
-4. **Gate 4 — Deterministic Rule Precedence (`DENY > REQUIRE_APPROVAL > ALLOW`):**
+4. **Gate 4 — Deterministic Rule Precedence & Missing Context Fail-Closed (`DENY > REQUIRE_APPROVAL > ALLOW`):**
    - Evaluates all rules across active assigned policies ordered by `(priority ASC, policy_key ASC)`:
      - Any matching `DENY` rule wins unconditionally -> `DENY` (`EXPLICIT_POLICY_DENY`)
+     - Absent required context on an active restrictive (`DENY` / `REQUIRE_APPROVAL`) or `ALLOW` rule whose target/action/resource/scope matched never falls back to `ALLOW` (and never treats `None` as a successful `NOT_EQUALS`/`NOT_IN` match) -> fails closed with `DENY` (`MISSING_REQUIRED_CONTEXT`)
      - Otherwise any matching `REQUIRE_APPROVAL` rule wins -> `REQUIRE_APPROVAL` (`APPROVAL_REQUIRED_BY_POLICY`)
      - Otherwise first matching `ALLOW` rule wins -> `ALLOW` (`EXPLICIT_POLICY_ALLOW`)
      - Otherwise fail-closed -> `DENY` (`ACTION_MISMATCH` / `RESOURCE_MISMATCH` / `SCOPE_MISMATCH` / `CONDITION_MISMATCH` / `NO_MATCHING_POLICY_RULE`)
@@ -141,13 +144,13 @@ Validated by [policy.py](file:///c:/Users/BAIRE%20GOWDA/Downloads/AgentShield/ba
 
 ## 5. API Endpoints (`/api/v1`)
 
-All JSON payloads use camelCase aliases (`CamelCaseModel`). Management, assignment, and tool-authorization routes depend on `require_operator_admin` ([operator_auth.py](file:///c:/Users/BAIRE%20GOWDA/Downloads/AgentShield/backend/app/security/operator_auth.py)) and fail closed with HTTP `501` until Operator Authentication/RBAC is implemented.
+All JSON payloads use camelCase aliases (`CamelCaseModel`). All administrative policy, assignment, tool-grant, agent metadata mutation (`PATCH /api/v1/agents/{agent_id}`), and decision-history read routes depend on `require_operator_admin`, while runtime policy evaluation (`POST /api/v1/policy/evaluate`) depends on `require_pep_service_auth` ([operator_auth.py](file:///c:/Users/BAIRE%20GOWDA/Downloads/AgentShield/backend/app/security/operator_auth.py)). Every protected endpoint fails closed with HTTP `501` until Operator RBAC / PEP service authentication is implemented.
 
 | Method | Path | Access | Summary |
 | --- | --- | --- | --- |
-| `POST` | `/api/v1/policies` | Admin-gated (`501`) | Create policy (`version=1`, `DRAFT`) |
+| `POST` | `/api/v1/policies` | Admin-gated (`501`) | Create policy (`version=1`, `INACTIVE`) |
 | `GET` | `/api/v1/policies` | Admin-gated (`501`) | List policies (`?status=`) |
-| `GET` | `/api/v1/policies/{policy_id}` | Admin-gated (`501`) | Fetch policy by ID or `policyKey` |
+| `GET` | `/api/v1/policies/{policy_id}` | Admin-gated (`501`) | Fetch policy by `id` |
 | `PATCH` | `/api/v1/policies/{policy_id}` | Admin-gated (`501`) | Update metadata/rules (`version += 1`) |
 | `POST` | `/api/v1/policies/{policy_id}/activate` | Admin-gated (`501`) | Transition policy to `ACTIVE` |
 | `POST` | `/api/v1/policies/{policy_id}/deactivate` | Admin-gated (`501`) | Transition policy to `INACTIVE` |
@@ -156,27 +159,31 @@ All JSON payloads use camelCase aliases (`CamelCaseModel`). Management, assignme
 | `POST` | `/api/v1/agents/{agent_id}/tools/{tool_id}/authorize` | Admin-gated (`501`) | Grant scoped/expiring tool authorization |
 | `GET` | `/api/v1/agents/{agent_id}/tools` | Admin-gated (`501`) | List agent tools & grant status |
 | `POST` | `/api/v1/agents/{agent_id}/tools/{tool_id}/revoke` | Admin-gated (`501`) | Revoke an agent tool grant |
-| `POST` | `/api/v1/policy/evaluate` | Active PDP | Deterministic evaluation + `PolicyDecision` persistence |
-| `GET` | `/api/v1/policy/decisions` | Active Read | Query audit decisions (`?agentId=&decision=&limit=`) |
-| `GET` | `/api/v1/policy/decisions/{decision_id}` | Active Read | Fetch single `PolicyDecision` by `decisionId` or `id` |
+| `PATCH` | `/api/v1/agents/{agent_id}` | Admin-gated (`501`) | Mutate agent attributes/tools (protected to prevent policy condition tampering) |
+| `POST` | `/api/v1/policy/evaluate` | PEP-gated (`501`) | Deterministic evaluation + `PolicyDecision` persistence |
+| `GET` | `/api/v1/policy/decisions` | Admin-gated (`501`) | Query audit decisions (`?agentId=&decision=&limit=`) |
+| `GET` | `/api/v1/policy/decisions/{decision_id}` | Admin-gated (`501`) | Fetch single `PolicyDecision` by `decisionId` |
 
 ---
 
 ## 6. Verification & Observed Results
 
-- **Alembic upgrade (`alembic upgrade head`):** Upgraded SQLite database `backend/data/agentshield.db` from `20261226_0002` to `20261227_0003`.
-- **Backend pytest suite (`backend\.venv\Scripts\python.exe -m pytest -q`):** `36 passed` (covering Phase 2A foundation, Phase 2B cryptographic identity & hardening, Phase 2C policy models/migrations, deterministic PDP/PEP precedence & fail-closed edge cases, and policy API contract + admin fail-closed `501` tests).
+- **Alembic revision:** `20261227_0003 (head)` on `backend/data/agentshield.db` (non-destructive; no migration rewrite performed).
+- **Backend pytest suite (`backend\.venv\Scripts\python.exe -m pytest -q`):** All Phase 2A, Phase 2B, and Phase 2C tests pass after remediation (including `H-01` path canonicalization, `H-02`/`M-02` `501` PEP & decision-read protection, `H-03` `PATCH /agents/{id}` `501` protection, `M-01` missing context fail-closed precedence, `M-03` identifier & `X-Request-ID` validation, and `L-01` exact expiration boundary `expires_at == now`).
 - **Live FastAPI verification (`uvicorn app.main:app`):**
   - `GET /api/v1/health` -> HTTP `200`, `status: "ok"`.
-  - `GET /api/v1/health/database` -> HTTP `200`, `alembicRevision: "20261227_0003"`, 10 tables verified in `tablesReady`.
-  - `POST /api/v1/policies` (unauthenticated) -> HTTP `501` fail-closed.
-  - `POST /api/v1/policy/evaluate` (`agt_probe_unknown`) -> HTTP `200`, `decision: "DENY"`, `reasonCode: "AGENT_NOT_FOUND"`, persisted and retrieved via `GET /api/v1/policy/decisions/{decisionId}` (synthetic probe record subsequently removed).
+  - `GET /api/v1/health/database` -> HTTP `200`, `alembicRevision: "20261227_0003"`, 10 tables ready.
+  - `POST /api/v1/policies`, `POST /api/v1/policy/evaluate`, `GET /api/v1/policy/decisions`, and `PATCH /api/v1/agents/{agent_id}` all fail closed with HTTP `501` when unauthenticated, and unauthenticated evaluation writes zero `PolicyDecision` rows.
 
 ---
 
-## 7. Remaining Limitations (Honest Scope)
+## 7. Remaining Limitations & Future PEP Requirements
 
-1. **Operator Authentication / RBAC Deferred:** All 11 policy, assignment, and tool-authorization administration endpoints return HTTP `501` until an authenticated Operator Auth / RBAC layer is implemented (intentionally zero hardcoded secrets/admin tokens).
-2. **Read Endpoints Scoping:** `GET /api/v1/policy/decisions` and `GET /api/v1/policy/decisions/{decision_id}` remain unauthenticated read endpoints consistent with Phase 2B read endpoints until operator auth is introduced.
-3. **Human Approval Execution & Hash-Chained Audit Deferred:** `REQUIRE_APPROVAL` verdicts are returned and logged deterministically, while interactive approval queues (`ApprovalRequest` lifecycle) and cryptographic audit hash chains belong to later phases.
-4. **Frontend Unchanged:** `frontend/` continues in demo mode until future integration milestones.
+1. **Operator Authentication / RBAC Deferred:** All policy management, assignment, tool-authorization, decision-audit read, and `PATCH /api/v1/agents/{agent_id}` endpoints return HTTP `501` until an authenticated Operator Auth / RBAC layer replaces `require_operator_admin` (intentionally zero hardcoded secrets/tokens).
+2. **Future Authenticated PEP / Gateway Service Requirements (`require_pep_service_auth`):** When enabling `POST /api/v1/policy/evaluate` for live runtime gateways, the PEP authentication layer MUST:
+   - Authenticate the calling gateway/service (mTLS / signed service credential / HMAC).
+   - Apply request rate limiting to protect against evaluation and audit-table exhaustion.
+   - Supply or derive trusted security `context` server-side so callers cannot spoof `request.environment`, `request.sensitivity`, or `request.impactLevel`.
+   - Return only the minimum enforcement response needed by the caller, keeping detailed rule keys/descriptions restricted to protected operator audit logs.
+3. **Cryptographic Audit Hash Chain Planned for Phase 2D:** Phase 2C `PolicyDecision` records do not yet form a SHA-256 hash chain and should not be considered tamper-evident until Phase 2D audit integrity is implemented alongside interactive human approval queues.
+4. **Frontend Unchanged:** `frontend/` remains untouched and continues in demo mode until future backend integration milestones.
