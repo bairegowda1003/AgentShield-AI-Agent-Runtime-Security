@@ -118,6 +118,12 @@ login_rate_limiter = SlidingWindowRateLimiter(
     action_label="operator login",
     max_buckets=1024,
 )
+login_ip_rate_limiter = SlidingWindowRateLimiter(
+    max_requests=30,
+    window_seconds=60,
+    action_label="operator login (per IP)",
+    max_buckets=1024,
+)
 pep_evaluate_rate_limiter = SlidingWindowRateLimiter(
     max_requests=120,
     window_seconds=60,
@@ -147,6 +153,7 @@ def enforce_registration_rate_limit(request: Request) -> None:
 def enforce_login_rate_limit(request: Request, username: str) -> None:
     client_host = request.client.host if request.client else "unknown"
     normalized_user = username.strip().lower()[:64] or "blank"
+    login_ip_rate_limiter.enforce(f"login-ip:{client_host}")
     login_rate_limiter.enforce(f"login:{client_host}:{normalized_user}")
 
 

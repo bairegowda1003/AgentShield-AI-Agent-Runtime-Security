@@ -16,10 +16,17 @@ from app.models.auth import (
     PepServiceCredential,
     RevokedOperatorToken,
 )
-from app.schemas.common import DeploymentEnvKey, OperatorRole, PepCredentialStatus
+from app.schemas.common import (
+    AuditEventCategory,
+    AuditOutcome,
+    DeploymentEnvKey,
+    OperatorRole,
+    PepCredentialStatus,
+)
 from app.security.auth_tokens import JwtVerificationError, decode_and_verify_operator_jwt
 from app.security.ed25519_identity import sha256_hex, to_canonical_utc
 from app.security.rate_limiter import enforce_pep_evaluate_rate_limit
+from app.services.audit_service import record_isolated_audit_event
 
 
 @dataclass(frozen=True)
@@ -197,6 +204,19 @@ def _verify_env_pep_credential(
     return None
 
 
+def _record_pep_failure(db: Session, request: Request, *, reason: str, service_id: str | None = None, credential_id: str | None = None) -> None:
+    record_isolated_audit_event(
+        db,
+        event_type="PEP_AUTH_FAILED",
+        event_category=AuditEventCategory.PEP_SECURITY,
+        outcome=AuditOutcome.FAILURE,
+        actor_id=service_id or credential_id or "anonymous",
+        actor_type="PEP_SERVICE" if (service_id or credential_id) else "ANONYMOUS",
+        request_id=getattr(request.state, "request_id", None),
+        details={"reason": reason, "credentialId": credential_id},
+    )
+
+
 def require_pep_service_auth(
     request: Request,
     x_pep_token: str | None = Header(default=None, alias="X-PEP-Token"),
@@ -209,6 +229,11 @@ def require_pep_service_auth(
     rejects operator Bearer JWTs, validates expiry/revocation, and enforces PEP rate limiting.
     """
     if not x_pep_token:
+        _record_pep_failure(
+            db,
+            request,
+            reason="operator_jwt_misuse" if authorization else "missing_pep_token",
+        )
         if authorization:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -221,6 +246,7 @@ def require_pep_service_auth(
 
     token_clean = x_pep_token.strip()
     if not token_clean.startswith("agsp_") or "." not in token_clean:
+        _record_pep_failure(db, request, reason="malformed_pep_token")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid PEP service credential format.",
@@ -229,6 +255,7 @@ def require_pep_service_auth(
     prefix_part, _, raw_secret = token_clean.partition(".")
     credential_id = prefix_part.removeprefix("agsp_")
     if not credential_id or not raw_secret or any(ch.isspace() for ch in token_clean):
+        _record_pep_failure(db, request, reason="invalid_pep_token_structure")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid PEP service credential.",
@@ -237,6 +264,7 @@ def require_pep_service_auth(
     now = to_canonical_utc(utc_now())
     candidate_hash = sha256_hex(raw_secret)
     if len(candidate_hash) != 64:
+        _record_pep_failure(db, request, reason="invalid_hash_length", credential_id=credential_id)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid PEP credential.")
 
     cred = db.execute(
@@ -245,6 +273,7 @@ def require_pep_service_auth(
 
     if cred is not None:
         if cred.status == PepCredentialStatus.REVOKED.value:
+            _record_pep_failure(db, request, reason="revoked_pep_credential", service_id=cred.service_id, credential_id=cred.credential_id)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="PEP service credential has been revoked.",
@@ -253,16 +282,19 @@ def require_pep_service_auth(
             if cred.status == PepCredentialStatus.ACTIVE.value:
                 cred.status = PepCredentialStatus.EXPIRED.value
                 db.commit()
+            _record_pep_failure(db, request, reason="expired_pep_credential", service_id=cred.service_id, credential_id=cred.credential_id)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="PEP service credential has expired.",
             )
         if cred.status != PepCredentialStatus.ACTIVE.value:
+            _record_pep_failure(db, request, reason="inactive_pep_credential", service_id=cred.service_id, credential_id=cred.credential_id)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="PEP service credential is not active.",
             )
         if not hmac.compare_digest(cred.secret_hash, candidate_hash):
+            _record_pep_failure(db, request, reason="invalid_pep_secret", service_id=cred.service_id, credential_id=cred.credential_id)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid PEP service credential.",
@@ -287,6 +319,7 @@ def require_pep_service_auth(
         now=now,
     )
     if env_principal is None:
+        _record_pep_failure(db, request, reason="unknown_or_invalid_pep_credential", credential_id=credential_id)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid PEP service credential.",

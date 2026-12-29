@@ -165,6 +165,8 @@ def decode_and_verify_operator_jwt(
 
     if not isinstance(header, dict) or not isinstance(payload, dict):
         raise JwtVerificationError("Invalid JWT claims payload.")
+    if set(header.keys()) != {"alg", "typ"}:
+        raise JwtVerificationError("Unsupported JWT header parameters.")
     if header.get("alg") != _ALLOWED_JWT_ALG or header.get("typ") != "JWT":
         raise JwtVerificationError("Unsupported JWT algorithm or token type.")
 
@@ -182,7 +184,7 @@ def decode_and_verify_operator_jwt(
     exp = payload.get("exp")
     nbf = payload.get("nbf")
     iat = payload.get("iat")
-    if not isinstance(exp, int) or not isinstance(iat, int) or not isinstance(nbf, int):
+    if type(exp) is not int or type(iat) is not int or type(nbf) is not int:
         raise JwtVerificationError("Missing numeric timestamp claims.")
     if current_ts >= exp:
         raise JwtVerificationError("Operator access token has expired.")
@@ -199,7 +201,7 @@ def decode_and_verify_operator_jwt(
         or not isinstance(username, str)
         or not isinstance(role_raw, str)
         or not isinstance(jti, str)
-        or not isinstance(ver, int)
+        or type(ver) is not int
     ):
         raise JwtVerificationError("Incomplete operator claims in JWT.")
 
