@@ -106,6 +106,24 @@ verify_rate_limiter = SlidingWindowRateLimiter(
     window_seconds=60,
     action_label="cryptographic verification",
 )
+registration_rate_limiter = SlidingWindowRateLimiter(
+    max_requests=10,
+    window_seconds=60,
+    action_label="agent registration",
+    max_buckets=1024,
+)
+login_rate_limiter = SlidingWindowRateLimiter(
+    max_requests=10,
+    window_seconds=60,
+    action_label="operator login",
+    max_buckets=1024,
+)
+pep_evaluate_rate_limiter = SlidingWindowRateLimiter(
+    max_requests=120,
+    window_seconds=60,
+    action_label="PEP policy evaluation",
+    max_buckets=512,
+)
 
 
 def _client_key(request: Request, agent_id: str) -> str:
@@ -119,3 +137,18 @@ def enforce_challenge_rate_limit(request: Request, agent_id: str) -> None:
 
 def enforce_verification_rate_limit(request: Request, agent_id: str) -> None:
     verify_rate_limiter.enforce(_client_key(request, agent_id))
+
+
+def enforce_registration_rate_limit(request: Request) -> None:
+    client_host = request.client.host if request.client else "unknown"
+    registration_rate_limiter.enforce(f"reg:{client_host}")
+
+
+def enforce_login_rate_limit(request: Request, username: str) -> None:
+    client_host = request.client.host if request.client else "unknown"
+    normalized_user = username.strip().lower()[:64] or "blank"
+    login_rate_limiter.enforce(f"login:{client_host}:{normalized_user}")
+
+
+def enforce_pep_evaluate_rate_limit(service_id: str) -> None:
+    pep_evaluate_rate_limiter.enforce(f"pep:{service_id}")
