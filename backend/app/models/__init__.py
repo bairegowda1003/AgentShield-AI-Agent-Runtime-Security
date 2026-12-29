@@ -4,6 +4,8 @@ from app.models.agent import (
     AgentLifecycleEvent,
     AgentTool,
 )
+from app.models.approval import ApprovalRequest
+from app.models.audit import AuditEvent
 from app.models.auth import (
     OperatorAccount,
     PepServiceCredential,
@@ -22,6 +24,8 @@ __all__ = [
     "AgentIdentityChallenge",
     "AgentLifecycleEvent",
     "AgentTool",
+    "ApprovalRequest",
+    "AuditEvent",
     "OperatorAccount",
     "PepServiceCredential",
     "PolicyAssignment",

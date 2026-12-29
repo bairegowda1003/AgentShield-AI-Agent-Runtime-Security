@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     operator_jwt_audience: str = "agentshield-operator-api"
     operator_bootstrap_token: str | None = Field(default=None, min_length=32)
     pep_service_credentials_json: str | None = None
+    approval_ttl_seconds: int = Field(default=900, ge=60, le=86400)
 
     @computed_field
     @property

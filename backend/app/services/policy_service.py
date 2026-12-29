@@ -15,6 +15,8 @@ from app.models.policy import (
 )
 from app.schemas.common import (
     AgentStatus,
+    AuditEventCategory,
+    AuditOutcome,
     PolicyAssignmentStatus,
     PolicyDecisionType,
     PolicyLifecycleStatus,
@@ -39,6 +41,11 @@ from app.security.ed25519_identity import generate_entity_id, to_canonical_utc
 from app.security.identity_guard import verify_agent_identity_for_execution
 from app.security.policy_engine import evaluate_policies_deterministically
 from app.security.tool_authorization import verify_tool_authorization
+from app.services.approval_service import (
+    consume_approved_request_for_evaluation,
+    create_approval_request_for_decision,
+)
+from app.services.audit_service import append_audit_event
 
 logger = logging.getLogger("agentshield.policy")
 
@@ -85,7 +92,12 @@ def _resolve_agent_tool_or_404(db: Session, agent_id: str, tool_id: str) -> Agen
     return agent_tool
 
 
-def create_policy(db: Session, payload: PolicyCreateRequest) -> PolicyResponse:
+def create_policy(
+    db: Session,
+    payload: PolicyCreateRequest,
+    *,
+    actor_id: str = "operator-admin",
+) -> PolicyResponse:
     existing = db.execute(
         select(SecurityPolicy.id).where(SecurityPolicy.policy_key == payload.policy_key)
     ).scalar_one_or_none()
@@ -107,6 +119,17 @@ def create_policy(db: Session, payload: PolicyCreateRequest) -> PolicyResponse:
     )
     db.add(policy)
     try:
+        db.flush()
+        append_audit_event(
+            db,
+            event_type="POLICY_CREATED",
+            event_category=AuditEventCategory.POLICY_MANAGEMENT,
+            outcome=AuditOutcome.SUCCESS,
+            actor_id=actor_id,
+            actor_type="OPERATOR",
+            resource=policy.policy_key,
+            details={"policyId": policy.id, "policyKey": policy.policy_key, "version": policy.version},
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -116,7 +139,12 @@ def create_policy(db: Session, payload: PolicyCreateRequest) -> PolicyResponse:
         ) from exc
 
     db.refresh(policy)
-    logger.info("Created security policy id=%s key=%s version=%s", policy.id, policy.policy_key, policy.version)
+    logger.info(
+        "Created security policy id=%s key=%s version=%s",
+        _safe_log_token(policy.id),
+        _safe_log_token(policy.policy_key),
+        policy.version,
+    )
     return PolicyResponse.model_validate(policy)
 
 
@@ -136,7 +164,13 @@ def get_policy(db: Session, policy_id: str) -> PolicyResponse:
     return PolicyResponse.model_validate(_get_policy_or_404(db, policy_id))
 
 
-def update_policy(db: Session, policy_id: str, payload: PolicyUpdateRequest) -> PolicyResponse:
+def update_policy(
+    db: Session,
+    policy_id: str,
+    payload: PolicyUpdateRequest,
+    *,
+    actor_id: str = "operator-admin",
+) -> PolicyResponse:
     policy = _get_policy_or_404(db, policy_id)
 
     if payload.name is not None:
@@ -149,13 +183,33 @@ def update_policy(db: Session, policy_id: str, payload: PolicyUpdateRequest) -> 
         policy.policy_definition = payload.policy_definition.model_dump(mode="json", by_alias=True)
 
     policy.version += 1
+    append_audit_event(
+        db,
+        event_type="POLICY_UPDATED",
+        event_category=AuditEventCategory.POLICY_MANAGEMENT,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=actor_id,
+        actor_type="OPERATOR",
+        resource=policy.policy_key,
+        details={"policyId": policy.id, "version": policy.version},
+    )
     db.commit()
     db.refresh(policy)
-    logger.info("Updated security policy id=%s key=%s version=%s", policy.id, policy.policy_key, policy.version)
+    logger.info(
+        "Updated security policy id=%s key=%s version=%s",
+        _safe_log_token(policy.id),
+        _safe_log_token(policy.policy_key),
+        policy.version,
+    )
     return PolicyResponse.model_validate(policy)
 
 
-def activate_policy(db: Session, policy_id: str) -> PolicyResponse:
+def activate_policy(
+    db: Session,
+    policy_id: str,
+    *,
+    actor_id: str = "operator-admin",
+) -> PolicyResponse:
     policy = _get_policy_or_404(db, policy_id)
     if policy.status == PolicyLifecycleStatus.ACTIVE.value:
         raise HTTPException(
@@ -166,13 +220,33 @@ def activate_policy(db: Session, policy_id: str) -> PolicyResponse:
     # Re-validate persisted definition before allowing activation.
     PolicyDefinitionSchema.model_validate(policy.policy_definition)
     policy.status = PolicyLifecycleStatus.ACTIVE.value
+    append_audit_event(
+        db,
+        event_type="POLICY_ACTIVATED",
+        event_category=AuditEventCategory.SECURITY_CONFIG,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=actor_id,
+        actor_type="OPERATOR",
+        resource=policy.policy_key,
+        details={"policyId": policy.id, "version": policy.version},
+    )
     db.commit()
     db.refresh(policy)
-    logger.info("Activated security policy id=%s key=%s version=%s", policy.id, policy.policy_key, policy.version)
+    logger.info(
+        "Activated security policy id=%s key=%s version=%s",
+        _safe_log_token(policy.id),
+        _safe_log_token(policy.policy_key),
+        policy.version,
+    )
     return PolicyResponse.model_validate(policy)
 
 
-def deactivate_policy(db: Session, policy_id: str) -> PolicyResponse:
+def deactivate_policy(
+    db: Session,
+    policy_id: str,
+    *,
+    actor_id: str = "operator-admin",
+) -> PolicyResponse:
     policy = _get_policy_or_404(db, policy_id)
     if policy.status == PolicyLifecycleStatus.INACTIVE.value:
         raise HTTPException(
@@ -181,9 +255,23 @@ def deactivate_policy(db: Session, policy_id: str) -> PolicyResponse:
         )
 
     policy.status = PolicyLifecycleStatus.INACTIVE.value
+    append_audit_event(
+        db,
+        event_type="POLICY_DEACTIVATED",
+        event_category=AuditEventCategory.SECURITY_CONFIG,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=actor_id,
+        actor_type="OPERATOR",
+        resource=policy.policy_key,
+        details={"policyId": policy.id, "version": policy.version},
+    )
     db.commit()
     db.refresh(policy)
-    logger.info("Deactivated security policy id=%s key=%s", policy.id, policy.policy_key)
+    logger.info(
+        "Deactivated security policy id=%s key=%s",
+        _safe_log_token(policy.id),
+        _safe_log_token(policy.policy_key),
+    )
     return PolicyResponse.model_validate(policy)
 
 
@@ -191,6 +279,8 @@ def assign_policy_to_agent(
     db: Session,
     policy_id: str,
     payload: PolicyAssignmentCreateRequest,
+    *,
+    actor_id: str = "operator-admin",
 ) -> PolicyAssignmentResponse:
     policy = _get_policy_or_404(db, policy_id)
     agent = _get_agent_or_404(db, payload.agent_id)
@@ -216,6 +306,18 @@ def assign_policy_to_agent(
             )
         existing.assignment_status = PolicyAssignmentStatus.ACTIVE.value
         existing.assigned_at = now
+        append_audit_event(
+            db,
+            event_type="POLICY_ASSIGNED",
+            event_category=AuditEventCategory.POLICY_MANAGEMENT,
+            outcome=AuditOutcome.SUCCESS,
+            actor_id=actor_id,
+            actor_type="OPERATOR",
+            agent_id=agent.id,
+            resource=policy.policy_key,
+            details={"policyId": policy.id, "assignmentId": existing.id},
+            occurred_at=now,
+        )
         db.commit()
         db.refresh(existing)
         return PolicyAssignmentResponse.model_validate(existing)
@@ -228,9 +330,25 @@ def assign_policy_to_agent(
         assigned_at=now,
     )
     db.add(assignment)
+    append_audit_event(
+        db,
+        event_type="POLICY_ASSIGNED",
+        event_category=AuditEventCategory.POLICY_MANAGEMENT,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=actor_id,
+        actor_type="OPERATOR",
+        agent_id=agent.id,
+        resource=policy.policy_key,
+        details={"policyId": policy.id, "assignmentId": assignment.id},
+        occurred_at=now,
+    )
     db.commit()
     db.refresh(assignment)
-    logger.info("Assigned policy id=%s to agent id=%s", policy.id, agent.id)
+    logger.info(
+        "Assigned policy id=%s to agent id=%s",
+        _safe_log_token(policy.id),
+        _safe_log_token(agent.id),
+    )
     return PolicyAssignmentResponse.model_validate(assignment)
 
 
@@ -296,9 +414,26 @@ def authorize_agent_tool(
         grant.expires_at = to_canonical_utc(payload.expires_at) if payload.expires_at else None
         grant.revoked_at = None
 
+    append_audit_event(
+        db,
+        event_type="TOOL_AUTHORIZED",
+        event_category=AuditEventCategory.TOOL_GOVERNANCE,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=granted_by,
+        actor_type="OPERATOR",
+        agent_id=agent.id,
+        resource=agent_tool.tool_name,
+        details={"toolId": agent_tool.id, "permissionScope": scope_csv},
+        occurred_at=now,
+    )
     db.commit()
     db.refresh(grant)
-    logger.info("Authorized tool id=%s (%s) for agent id=%s", agent_tool.id, agent_tool.tool_name, agent.id)
+    logger.info(
+        "Authorized tool id=%s (%s) for agent id=%s",
+        _safe_log_token(agent_tool.id),
+        _safe_log_token(agent_tool.tool_name),
+        _safe_log_token(agent.id),
+    )
     return ToolAuthorizationResponse(
         id=grant.id,
         agent_id=grant.agent_id,
@@ -319,6 +454,7 @@ def revoke_agent_tool(
     agent_id: str,
     tool_id: str,
     reason: str,
+    actor_id: str = "operator-admin",
 ) -> ToolAuthorizationResponse:
     agent = _get_agent_or_404(db, agent_id)
     agent_tool = _resolve_agent_tool_or_404(db, agent.id, tool_id)
@@ -342,6 +478,18 @@ def revoke_agent_tool(
     now = to_canonical_utc(utc_now())
     grant.authorization_status = ToolGrantStatus.REVOKED.value
     grant.revoked_at = now
+    append_audit_event(
+        db,
+        event_type="TOOL_REVOKED",
+        event_category=AuditEventCategory.TOOL_GOVERNANCE,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=actor_id,
+        actor_type="OPERATOR",
+        agent_id=agent.id,
+        resource=agent_tool.tool_name,
+        details={"toolId": agent_tool.id, "reason": reason},
+        occurred_at=now,
+    )
     db.commit()
     db.refresh(grant)
     logger.info(
@@ -424,8 +572,7 @@ def _map_identity_denial(agent: Agent | None, gate_code: str, gate_reason: str) 
     return "AGENT_NOT_VERIFIED", gate_reason
 
 
-def _persist_decision(
-    db: Session,
+def _build_decision_row(
     *,
     decision_id: str,
     agent_id: str,
@@ -439,7 +586,7 @@ def _persist_decision(
     evaluated_at,
     request_id: str,
 ) -> PolicyDecision:
-    row = PolicyDecision(
+    return PolicyDecision(
         id=generate_entity_id("pdr"),
         decision_id=decision_id,
         agent_id=agent_id,
@@ -453,10 +600,14 @@ def _persist_decision(
         evaluated_at=evaluated_at,
         request_id=request_id,
     )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
-    return row
+
+
+def _decision_to_audit_outcome(decision: PolicyDecisionType) -> AuditOutcome:
+    if decision == PolicyDecisionType.ALLOW:
+        return AuditOutcome.ALLOWED
+    if decision == PolicyDecisionType.REQUIRE_APPROVAL:
+        return AuditOutcome.REQUIRE_APPROVAL
+    return AuditOutcome.DENIED
 
 
 def evaluate_agent_tool_request(
@@ -464,6 +615,8 @@ def evaluate_agent_tool_request(
     payload: PolicyEvaluateRequest,
     *,
     request_id: str,
+    requested_by: str = "pep-gateway",
+    approval_ttl_seconds: int = 900,
 ) -> PolicyEvaluationResponse:
     """
     Authoritative deterministic Policy Evaluation orchestration:
@@ -471,12 +624,16 @@ def evaluate_agent_tool_request(
     2. Validate bound tool & explicit active non-expired ToolAuthorization grant + scope.
     3. Load active SecurityPolicy records explicitly assigned via PolicyAssignment.
     4. Run deterministic rule engine (DENY > REQUIRE_APPROVAL > ALLOW).
-    5. Persist PolicyDecision audit row and fail closed on any unexpected exception.
+    5. When REQUIRE_APPROVAL triggers:
+       - If approvalRequestId is supplied, validate exact binding + consume single-use APPROVED grant.
+       - Otherwise create a PENDING ApprovalRequest for authorized human review.
+    6. Persist PolicyDecision + tamper-evident AuditEvent atomically; fail closed on exceptions.
     """
     now = to_canonical_utc(utc_now())
     decision_id = generate_entity_id("dec")
     matched_policy_key: str | None = None
     matched_rule_id: str | None = None
+    approval_request_id: str | None = None
     persisted_tool_id = payload.tool_id
 
     try:
@@ -557,8 +714,43 @@ def evaluate_agent_tool_request(
                 matched_policy_key = verdict.matched_policy_key
                 matched_rule_id = verdict.matched_rule_id
 
-        record = _persist_decision(
-            db,
+                if decision_type == PolicyDecisionType.REQUIRE_APPROVAL:
+                    if payload.approval_request_id is not None:
+                        approval_request_id = payload.approval_request_id
+                        decision_type, reason_code, reason = consume_approved_request_for_evaluation(
+                            db,
+                            approval_request_id=payload.approval_request_id,
+                            agent_id=agent.id,
+                            tool_id=agent_tool.id,
+                            requested_action=payload.requested_action.value,
+                            requested_resource=payload.requested_resource,
+                            requested_scope=payload.requested_scope,
+                            decision_id=decision_id,
+                            request_id=request_id,
+                            now=now,
+                        )
+                    else:
+                        approval_row = create_approval_request_for_decision(
+                            db,
+                            agent_id=agent.id,
+                            tool_id=agent_tool.id,
+                            tool_name=agent_tool.tool_name,
+                            requested_action=payload.requested_action.value,
+                            requested_resource=payload.requested_resource,
+                            requested_scope=payload.requested_scope,
+                            request_context=payload.context,
+                            policy_decision_id=decision_id,
+                            matched_policy_key=matched_policy_key,
+                            matched_rule_id=matched_rule_id,
+                            reason=reason,
+                            requested_by=requested_by,
+                            request_id=request_id,
+                            ttl_seconds=approval_ttl_seconds,
+                            now=now,
+                        )
+                        approval_request_id = approval_row.id
+
+        record = _build_decision_row(
             decision_id=decision_id,
             agent_id=payload.agent_id,
             tool_id=persisted_tool_id,
@@ -571,6 +763,31 @@ def evaluate_agent_tool_request(
             evaluated_at=now,
             request_id=request_id,
         )
+        db.add(record)
+        append_audit_event(
+            db,
+            event_type="POLICY_EVALUATED",
+            event_category=AuditEventCategory.POLICY_EVALUATION,
+            outcome=_decision_to_audit_outcome(decision_type),
+            actor_id=requested_by,
+            actor_type="PEP_SERVICE",
+            agent_id=payload.agent_id,
+            resource=payload.requested_resource,
+            request_id=request_id,
+            details={
+                "decisionId": decision_id,
+                "toolId": persisted_tool_id,
+                "requestedAction": payload.requested_action.value,
+                "requestedScope": payload.requested_scope,
+                "decision": decision_type.value,
+                "reasonCode": reason_code,
+                "policyVersion": policy_version,
+                "approvalRequestId": approval_request_id,
+            },
+            occurred_at=now,
+        )
+        db.commit()
+        db.refresh(record)
     except Exception as exc:
         db.rollback()
         logger.error(
@@ -578,8 +795,7 @@ def evaluate_agent_tool_request(
             exc.__class__.__name__,
             _safe_log_token(request_id),
         )
-        record = _persist_decision(
-            db,
+        record = _build_decision_row(
             decision_id=decision_id,
             agent_id=payload.agent_id,
             tool_id=persisted_tool_id,
@@ -592,8 +808,31 @@ def evaluate_agent_tool_request(
             evaluated_at=now,
             request_id=request_id,
         )
+        db.add(record)
+        append_audit_event(
+            db,
+            event_type="POLICY_EVALUATED",
+            event_category=AuditEventCategory.POLICY_EVALUATION,
+            outcome=AuditOutcome.DENIED,
+            actor_id=requested_by,
+            actor_type="PEP_SERVICE",
+            agent_id=payload.agent_id,
+            resource=payload.requested_resource,
+            request_id=request_id,
+            details={
+                "decisionId": decision_id,
+                "toolId": persisted_tool_id,
+                "decision": "DENY",
+                "reasonCode": "EVALUATION_INTERNAL_ERROR",
+                "errorType": exc.__class__.__name__,
+            },
+            occurred_at=now,
+        )
+        db.commit()
+        db.refresh(record)
         matched_policy_key = None
         matched_rule_id = None
+        approval_request_id = None
 
     logger.info(
         "Policy decision decisionId=%s agentId=%s toolId=%s decision=%s reasonCode=%s",
@@ -618,6 +857,7 @@ def evaluate_agent_tool_request(
         request_id=record.request_id,
         matched_policy_key=matched_policy_key,
         matched_rule_id=matched_rule_id,
+        approval_request_id=approval_request_id,
     )
 
 

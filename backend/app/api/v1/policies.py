@@ -42,10 +42,10 @@ router = APIRouter(tags=["policies"])
 )
 def create_policy_endpoint(
     payload: PolicyCreateRequest,
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    operator: OperatorPrincipal = Depends(require_operator_admin),
     db: Session = Depends(get_db),
 ) -> PolicyResponse:
-    return policy_service.create_policy(db, payload)
+    return policy_service.create_policy(db, payload, actor_id=operator.operator_id)
 
 
 @router.get(
@@ -82,10 +82,10 @@ def get_policy_endpoint(
 def update_policy_endpoint(
     policy_id: str,
     payload: PolicyUpdateRequest,
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    operator: OperatorPrincipal = Depends(require_operator_admin),
     db: Session = Depends(get_db),
 ) -> PolicyResponse:
-    return policy_service.update_policy(db, policy_id, payload)
+    return policy_service.update_policy(db, policy_id, payload, actor_id=operator.operator_id)
 
 
 @router.post(
@@ -95,10 +95,10 @@ def update_policy_endpoint(
 )
 def activate_policy_endpoint(
     policy_id: str,
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    operator: OperatorPrincipal = Depends(require_operator_admin),
     db: Session = Depends(get_db),
 ) -> PolicyResponse:
-    return policy_service.activate_policy(db, policy_id)
+    return policy_service.activate_policy(db, policy_id, actor_id=operator.operator_id)
 
 
 @router.post(
@@ -108,10 +108,10 @@ def activate_policy_endpoint(
 )
 def deactivate_policy_endpoint(
     policy_id: str,
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    operator: OperatorPrincipal = Depends(require_operator_admin),
     db: Session = Depends(get_db),
 ) -> PolicyResponse:
-    return policy_service.deactivate_policy(db, policy_id)
+    return policy_service.deactivate_policy(db, policy_id, actor_id=operator.operator_id)
 
 
 # ---------------------------------------------------------------------------
@@ -128,10 +128,10 @@ def deactivate_policy_endpoint(
 def assign_policy_endpoint(
     policy_id: str,
     payload: PolicyAssignmentCreateRequest,
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    operator: OperatorPrincipal = Depends(require_operator_admin),
     db: Session = Depends(get_db),
 ) -> PolicyAssignmentResponse:
-    return policy_service.assign_policy_to_agent(db, policy_id, payload)
+    return policy_service.assign_policy_to_agent(db, policy_id, payload, actor_id=operator.operator_id)
 
 
 @router.get(
@@ -195,7 +195,7 @@ def revoke_tool_endpoint(
     agent_id: str,
     tool_id: str,
     payload: ToolRevokeRequest,
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    operator: OperatorPrincipal = Depends(require_operator_admin),
     db: Session = Depends(get_db),
 ) -> ToolAuthorizationResponse:
     return policy_service.revoke_agent_tool(
@@ -203,6 +203,7 @@ def revoke_tool_endpoint(
         agent_id=agent_id,
         tool_id=tool_id,
         reason=payload.reason,
+        actor_id=operator.operator_id,
     )
 
 
@@ -232,7 +233,13 @@ def evaluate_policy_endpoint(
     bound_context["request.environment"] = pep.environment
     trusted_payload = payload.model_copy(update={"context": bound_context})
     request_id = getattr(request.state, "request_id", "req-untracked")
-    return policy_service.evaluate_agent_tool_request(db, trusted_payload, request_id=request_id)
+    return policy_service.evaluate_agent_tool_request(
+        db,
+        trusted_payload,
+        request_id=request_id,
+        requested_by=pep.service_id,
+        approval_ttl_seconds=request.app.state.settings.approval_ttl_seconds,
+    )
 
 
 @router.get(

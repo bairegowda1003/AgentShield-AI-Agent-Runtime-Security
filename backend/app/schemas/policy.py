@@ -25,6 +25,7 @@ TOOL_REF_PATTERN = re.compile(r"^[a-z0-9_:-]{2,100}$")
 SCOPE_TOKEN_PATTERN = re.compile(r"^[a-z0-9_:.-]+$")
 RESOURCE_PATTERN = re.compile(r"^[A-Za-z0-9_./:-]+$")
 FINGERPRINT_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
+APPROVAL_REF_PATTERN = re.compile(r"^apr_[0-9a-f]{32}$")
 
 _ALLOWED_CONTEXT_KEYS = frozenset(
     {
@@ -378,6 +379,7 @@ class PolicyEvaluateRequest(StrictRequestModel):
     requested_resource: str = Field(min_length=1, max_length=255)
     requested_scope: str = Field(min_length=1, max_length=120)
     presented_fingerprint: str | None = Field(default=None, max_length=71)
+    approval_request_id: str | None = Field(default=None, max_length=64)
     context: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("agent_id", mode="before")
@@ -414,6 +416,18 @@ class PolicyEvaluateRequest(StrictRequestModel):
         _reject_control_or_whitespace(value, "presentedFingerprint")
         if not FINGERPRINT_PATTERN.fullmatch(value):
             raise ValueError("presentedFingerprint must match 'sha256:<64 lowercase hex>'.")
+        return value
+
+    @field_validator("approval_request_id", mode="before")
+    @classmethod
+    def _validate_approval_request_id(cls, value: object) -> object:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("approvalRequestId must be a string.")
+        _reject_control_or_whitespace(value, "approvalRequestId")
+        if not APPROVAL_REF_PATTERN.fullmatch(value):
+            raise ValueError("approvalRequestId must match 'apr_<32 lowercase hex>'.")
         return value
 
     @field_validator("requested_resource", mode="before")
@@ -468,3 +482,4 @@ class PolicyDecisionResponse(CamelCaseModel):
 class PolicyEvaluationResponse(PolicyDecisionResponse):
     matched_policy_key: str | None = None
     matched_rule_id: str | None = None
+    approval_request_id: str | None = None

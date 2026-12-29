@@ -32,12 +32,15 @@ from app.schemas.common import (
     AgentIdentityStatus,
     AgentLifecycleAction,
     AgentStatus,
+    AuditEventCategory,
+    AuditOutcome,
     ChallengePurpose,
     ChallengeStatus,
     RiskTier,
     ToolAuthorizationStatus,
     VerificationMethod,
 )
+from app.services.audit_service import append_audit_event
 from app.security.ed25519_identity import (
     build_challenge_message,
     build_rotation_bind_message,
@@ -251,6 +254,19 @@ def register_agent(db: Session, payload: AgentRegisterRequest) -> AgentResponse:
     )
 
     try:
+        db.flush()
+        append_audit_event(
+            db,
+            event_type="AGENT_REGISTERED",
+            event_category=AuditEventCategory.AGENT_IDENTITY,
+            outcome=AuditOutcome.SUCCESS,
+            actor_id="self-registration",
+            actor_type="AGENT",
+            agent_id=agent_id,
+            resource=payload.slug,
+            details={"slug": payload.slug, "riskTier": payload.risk_tier.value},
+            occurred_at=now,
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -359,6 +375,17 @@ def update_agent_metadata(
         action=AgentLifecycleAction.UPDATED,
         reason="Updated non-identity agent metadata and requested manifest.",
         actor="metadata-api",
+    )
+    append_audit_event(
+        db,
+        event_type="AGENT_METADATA_UPDATED",
+        event_category=AuditEventCategory.AGENT_IDENTITY,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id="operator-admin",
+        actor_type="OPERATOR",
+        agent_id=agent.id,
+        resource=agent.slug,
+        details={"riskTier": agent.risk_tier, "department": agent.department},
     )
     db.commit()
     return to_agent_response(_get_agent_or_404(db, agent.id))
@@ -473,6 +500,18 @@ def _persist_expiry_and_raise(
         )
         .values(status=ChallengeStatus.EXPIRED.value)
         .execution_options(synchronize_session=False)
+    )
+    append_audit_event(
+        db,
+        event_type="AGENT_VERIFIED",
+        event_category=AuditEventCategory.AGENT_IDENTITY,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=fresh_agent.id,
+        actor_type="AGENT",
+        agent_id=fresh_agent.id,
+        resource=fresh_agent.slug,
+        details={"challengeId": challenge_row.id, "fromStatus": from_status, "toStatus": fresh_agent.status},
+        occurred_at=now,
     )
     db.commit()
     db.expire_all()
@@ -747,6 +786,18 @@ def verify_agent_challenge(
         .values(status=ChallengeStatus.EXPIRED.value)
         .execution_options(synchronize_session=False)
     )
+    append_audit_event(
+        db,
+        event_type="AGENT_VERIFIED",
+        event_category=AuditEventCategory.AGENT_IDENTITY,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=fresh_agent.id,
+        actor_type="AGENT",
+        agent_id=fresh_agent.id,
+        resource=fresh_agent.slug,
+        details={"challengeId": challenge_row.id, "fromStatus": from_status, "toStatus": fresh_agent.status},
+        occurred_at=now,
+    )
     db.commit()
     logger.info("Verified Ed25519 identity for agent id=%s", fresh_agent.id)
     return to_agent_response(_get_agent_or_404(db, fresh_agent.id))
@@ -865,6 +916,19 @@ def rotate_agent_key(
     )
 
     try:
+        db.flush()
+        append_audit_event(
+            db,
+            event_type="AGENT_KEY_ROTATED",
+            event_category=AuditEventCategory.AGENT_IDENTITY,
+            outcome=AuditOutcome.SUCCESS,
+            actor_id=fresh_agent.id,
+            actor_type="AGENT",
+            agent_id=fresh_agent.id,
+            resource=fresh_agent.slug,
+            details={"challengeId": challenge_row.id},
+            occurred_at=now,
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -914,6 +978,18 @@ def suspend_agent(db: Session, agent_id: str, *, reason: str, actor: str) -> Age
         reason=reason,
         actor=actor,
     )
+    append_audit_event(
+        db,
+        event_type="AGENT_SUSPENDED",
+        event_category=AuditEventCategory.AGENT_IDENTITY,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=actor,
+        actor_type="OPERATOR",
+        agent_id=agent.id,
+        resource=agent.slug,
+        details={"fromStatus": from_status, "reason": reason},
+        occurred_at=now,
+    )
     db.commit()
     db.expire_all()
     return to_agent_response(_get_agent_or_404(db, agent.id))
@@ -950,6 +1026,18 @@ def activate_agent(db: Session, agent_id: str, *, reason: str, actor: str) -> Ag
         action=AgentLifecycleAction.ACTIVATED,
         reason=reason,
         actor=actor,
+    )
+    append_audit_event(
+        db,
+        event_type="AGENT_ACTIVATED",
+        event_category=AuditEventCategory.AGENT_IDENTITY,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=actor,
+        actor_type="OPERATOR",
+        agent_id=agent.id,
+        resource=agent.slug,
+        details={"fromStatus": from_status, "reason": reason},
+        occurred_at=now,
     )
     db.commit()
     return to_agent_response(_get_agent_or_404(db, agent.id))
@@ -988,6 +1076,18 @@ def revoke_agent(db: Session, agent_id: str, *, reason: str, actor: str) -> Agen
         action=AgentLifecycleAction.REVOKED,
         reason=reason,
         actor=actor,
+    )
+    append_audit_event(
+        db,
+        event_type="AGENT_REVOKED",
+        event_category=AuditEventCategory.AGENT_IDENTITY,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=actor,
+        actor_type="OPERATOR",
+        agent_id=agent.id,
+        resource=agent.slug,
+        details={"fromStatus": from_status, "reason": reason},
+        occurred_at=now,
     )
     db.commit()
     db.expire_all()
@@ -1055,6 +1155,19 @@ def recovery_rotate_agent_key(
     )
 
     try:
+        db.flush()
+        append_audit_event(
+            db,
+            event_type="AGENT_RECOVERY_KEY_ROTATED",
+            event_category=AuditEventCategory.AGENT_IDENTITY,
+            outcome=AuditOutcome.SUCCESS,
+            actor_id=actor,
+            actor_type="OPERATOR",
+            agent_id=agent.id,
+            resource=agent.slug,
+            details={"fromStatus": from_status, "reason": reason},
+            occurred_at=now,
+        )
         db.commit()
         db.expire_all()
     except IntegrityError as exc:

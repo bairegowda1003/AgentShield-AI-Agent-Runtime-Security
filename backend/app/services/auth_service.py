@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime
 import hmac
 import logging
 import secrets
@@ -15,6 +15,7 @@ from app.models.auth import (
     PepServiceCredential,
     RevokedOperatorToken,
 )
+from app.models.system_metadata import SystemMetadata
 from app.schemas.auth import (
     BootstrapAdminRequest,
     OperatorChangePasswordRequest,
@@ -28,14 +29,20 @@ from app.schemas.auth import (
     PepCredentialResponse,
     PepCredentialRotateRequest,
 )
-from app.schemas.common import OperatorRole, PepCredentialStatus
+from app.schemas.common import (
+    AuditEventCategory,
+    AuditOutcome,
+    OperatorRole,
+    PepCredentialStatus,
+)
 from app.security.auth_tokens import hash_password, issue_operator_jwt, verify_password
 from app.security.ed25519_identity import generate_entity_id, sha256_hex, to_canonical_utc
+from app.services.audit_service import append_audit_event, record_isolated_audit_event
 
 logger = logging.getLogger("agentshield.auth")
 
-# Precomputed Scrypt hash used solely to equalize timing when a login username does not exist.
 _DUMMY_SCRYPT_HASH = hash_password("Dummy!Equalize99Timing#Check")
+_BOOTSTRAP_SENTINEL_KEY = "bootstrap_super_admin_done"
 
 
 def _safe_log(value: str) -> str:
@@ -63,6 +70,15 @@ def bootstrap_super_admin(
             detail="Operator bootstrap endpoint is disabled (OPERATOR_BOOTSTRAP_TOKEN not configured).",
         )
     if not bootstrap_token or not hmac.compare_digest(bootstrap_token.strip(), configured_token):
+        record_isolated_audit_event(
+            db,
+            event_type="SECURITY_CONFIG_BOOTSTRAP_FAILED",
+            event_category=AuditEventCategory.SECURITY_CONFIG,
+            outcome=AuditOutcome.FAILURE,
+            actor_id="anonymous",
+            actor_type="ANONYMOUS",
+            details={"reason": "invalid_bootstrap_token", "username": payload.username},
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid bootstrap token.",
@@ -79,17 +95,55 @@ def bootstrap_super_admin(
             detail="Initial SUPER_ADMIN account has already been bootstrapped.",
         )
 
-    return create_operator(
-        db,
-        OperatorCreateRequest(
-            username=payload.username,
-            email=payload.email,
-            full_name=payload.full_name,
-            password=payload.password,
-            role=OperatorRole.SUPER_ADMIN,
-        ),
-        actor_id="bootstrap-cli-or-token",
+    # Atomic PK sentinel prevents concurrent bootstrap races from creating duplicate SUPER_ADMINs
+    db.add(
+        SystemMetadata(
+            key=_BOOTSTRAP_SENTINEL_KEY,
+            value="true",
+            description="Marks one-time initial SUPER_ADMIN bootstrap complete.",
+        )
     )
+    operator = OperatorAccount(
+        id=generate_entity_id("opr"),
+        username=payload.username,
+        email=payload.email,
+        full_name=payload.full_name,
+        role=OperatorRole.SUPER_ADMIN.value,
+        password_hash=hash_password(payload.password),
+        is_active=True,
+        token_version=1,
+    )
+    db.add(operator)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Initial SUPER_ADMIN account has already been bootstrapped.",
+        ) from exc
+
+    append_audit_event(
+        db,
+        event_type="SECURITY_CONFIG_BOOTSTRAPPED",
+        event_category=AuditEventCategory.SECURITY_CONFIG,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=operator.id,
+        actor_type="OPERATOR",
+        details={"username": operator.username, "role": operator.role},
+    )
+    append_audit_event(
+        db,
+        event_type="OPERATOR_CREATED",
+        event_category=AuditEventCategory.OPERATOR_RBAC,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id="bootstrap-cli-or-token",
+        actor_type="SYSTEM",
+        details={"operatorId": operator.id, "username": operator.username, "role": operator.role},
+    )
+    db.commit()
+    db.refresh(operator)
+    return OperatorResponse.model_validate(operator)
 
 
 def create_operator(
@@ -124,7 +178,7 @@ def create_operator(
     )
     db.add(operator)
     try:
-        db.commit()
+        db.flush()
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
@@ -132,6 +186,20 @@ def create_operator(
             detail="Operator username or email already exists.",
         ) from exc
 
+    append_audit_event(
+        db,
+        event_type="OPERATOR_CREATED",
+        event_category=AuditEventCategory.OPERATOR_RBAC,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=actor_id,
+        actor_type="OPERATOR" if actor_id.startswith("opr_") else "SYSTEM",
+        details={
+            "operatorId": operator.id,
+            "username": operator.username,
+            "role": operator.role,
+        },
+    )
+    db.commit()
     db.refresh(operator)
     logger.info(
         "Created operator account id=%s username=%s role=%s by=%s",
@@ -166,6 +234,15 @@ def login_operator(
 
     if operator is None:
         verify_password(payload.password, _DUMMY_SCRYPT_HASH)
+        record_isolated_audit_event(
+            db,
+            event_type="AUTH_LOGIN_FAILED",
+            event_category=AuditEventCategory.AUTHENTICATION,
+            outcome=AuditOutcome.FAILURE,
+            actor_id=payload.username,
+            actor_type="ANONYMOUS",
+            details={"reason": "unknown_operator", "username": payload.username},
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password.",
@@ -174,6 +251,18 @@ def login_operator(
 
     pw_ok = verify_password(payload.password, operator.password_hash)
     if not pw_ok or not operator.is_active:
+        record_isolated_audit_event(
+            db,
+            event_type="AUTH_LOGIN_FAILED",
+            event_category=AuditEventCategory.AUTHENTICATION,
+            outcome=AuditOutcome.FAILURE,
+            actor_id=operator.id,
+            actor_type="OPERATOR",
+            details={
+                "reason": "inactive_account" if pw_ok else "invalid_password",
+                "username": operator.username,
+            },
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password.",
@@ -181,7 +270,7 @@ def login_operator(
         )
 
     now = to_canonical_utc(utc_now())
-    token, _jti, expires_at = issue_operator_jwt(
+    token, jti, expires_at = issue_operator_jwt(
         secret=secret,
         issuer=settings.operator_jwt_issuer,
         audience=settings.operator_jwt_audience,
@@ -193,6 +282,16 @@ def login_operator(
         now=now,
     )
     operator.last_login_at = now
+    append_audit_event(
+        db,
+        event_type="AUTH_LOGIN_SUCCESS",
+        event_category=AuditEventCategory.AUTHENTICATION,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=operator.id,
+        actor_type="OPERATOR",
+        details={"username": operator.username, "role": operator.role, "jti": jti},
+        occurred_at=now,
+    )
     db.commit()
     db.refresh(operator)
     logger.info("Operator login succeeded id=%s role=%s", _safe_log(operator.id), operator.role)
@@ -214,7 +313,6 @@ def logout_operator(
     all_sessions: bool = False,
 ) -> None:
     now = to_canonical_utc(utc_now())
-    # Prune stale revocation records opportunistically
     stale = db.execute(
         select(RevokedOperatorToken).where(RevokedOperatorToken.expires_at <= now)
     ).scalars().all()
@@ -237,6 +335,16 @@ def logout_operator(
         if operator is not None:
             operator.token_version += 1
 
+    append_audit_event(
+        db,
+        event_type="AUTH_LOGOUT",
+        event_category=AuditEventCategory.AUTHENTICATION,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=operator_id,
+        actor_type="OPERATOR",
+        details={"jti": jti, "allSessions": all_sessions},
+        occurred_at=now,
+    )
     db.commit()
     logger.info(
         "Operator logged out id=%s all_sessions=%s",
@@ -258,14 +366,23 @@ def change_operator_password(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Operator account not found.")
 
     if not verify_password(payload.current_password, operator.password_hash):
+        record_isolated_audit_event(
+            db,
+            event_type="AUTH_PASSWORD_CHANGE_FAILED",
+            event_category=AuditEventCategory.AUTHENTICATION,
+            outcome=AuditOutcome.FAILURE,
+            actor_id=operator.id,
+            actor_type="OPERATOR",
+            details={"reason": "incorrect_current_password"},
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Current password is incorrect.",
         )
 
+    now = to_canonical_utc(utc_now())
     operator.password_hash = hash_password(payload.new_password)
     operator.token_version += 1
-    now = to_canonical_utc(utc_now())
     if db.get(RevokedOperatorToken, current_jti) is None:
         db.add(
             RevokedOperatorToken(
@@ -275,6 +392,16 @@ def change_operator_password(
                 expires_at=to_canonical_utc(current_expires_at),
             )
         )
+    append_audit_event(
+        db,
+        event_type="AUTH_PASSWORD_CHANGED",
+        event_category=AuditEventCategory.AUTHENTICATION,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=operator.id,
+        actor_type="OPERATOR",
+        details={"tokenVersion": operator.token_version},
+        occurred_at=now,
+    )
     db.commit()
     logger.info("Operator rotated password id=%s", _safe_log(operator.id))
 
@@ -304,6 +431,12 @@ def update_operator(
     if operator is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Operator account not found.")
 
+    if operator_id == actor_id and payload.is_active is False:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Operators cannot deactivate their own active account.",
+        )
+
     demoting_super = (
         operator.role == OperatorRole.SUPER_ADMIN.value
         and (
@@ -324,6 +457,8 @@ def update_operator(
                 detail="Cannot deactivate or demote the last active SUPER_ADMIN account.",
             )
 
+    prev_role = operator.role
+    prev_active = operator.is_active
     invalidate_tokens = False
     if payload.full_name is not None:
         operator.full_name = payload.full_name
@@ -337,6 +472,22 @@ def update_operator(
     if invalidate_tokens:
         operator.token_version += 1
 
+    append_audit_event(
+        db,
+        event_type="OPERATOR_UPDATED",
+        event_category=AuditEventCategory.OPERATOR_RBAC,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=actor_id,
+        actor_type="OPERATOR",
+        details={
+            "targetOperatorId": operator.id,
+            "previousRole": prev_role,
+            "newRole": operator.role,
+            "previousActive": prev_active,
+            "newActive": operator.is_active,
+            "sessionsInvalidated": invalidate_tokens,
+        },
+    )
     db.commit()
     db.refresh(operator)
     logger.info(
@@ -377,6 +528,16 @@ def create_pep_credential(
         expires_at=to_canonical_utc(payload.expires_at) if payload.expires_at else None,
     )
     db.add(row)
+    append_audit_event(
+        db,
+        event_type="PEP_CREDENTIAL_CREATED",
+        event_category=AuditEventCategory.SECURITY_CONFIG,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=issued_by,
+        actor_type="OPERATOR",
+        resource=row.service_id,
+        details={"serviceId": row.service_id, "credentialId": row.credential_id, "environment": row.environment},
+    )
     db.commit()
     db.refresh(row)
     logger.info(
@@ -426,6 +587,7 @@ def rotate_pep_credential(
             detail=f"PEP serviceId '{service_id}' not found.",
         )
 
+    prev_cred_id = row.credential_id
     credential_id, secret_hash, issued_token = _issue_raw_pep_secret()
     row.credential_id = credential_id
     row.secret_hash = secret_hash
@@ -433,6 +595,20 @@ def rotate_pep_credential(
     row.revoked_at = None
     row.issued_by = actor_id
     row.expires_at = to_canonical_utc(payload.expires_at) if payload.expires_at else None
+    append_audit_event(
+        db,
+        event_type="PEP_CREDENTIAL_ROTATED",
+        event_category=AuditEventCategory.SECURITY_CONFIG,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=actor_id,
+        actor_type="OPERATOR",
+        resource=row.service_id,
+        details={
+            "serviceId": row.service_id,
+            "previousCredentialId": prev_cred_id,
+            "newCredentialId": row.credential_id,
+        },
+    )
     db.commit()
     db.refresh(row)
     logger.info(
@@ -470,6 +646,17 @@ def revoke_pep_credential(
     now = to_canonical_utc(utc_now())
     row.status = PepCredentialStatus.REVOKED.value
     row.revoked_at = now
+    append_audit_event(
+        db,
+        event_type="PEP_CREDENTIAL_REVOKED",
+        event_category=AuditEventCategory.SECURITY_CONFIG,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=actor_id,
+        actor_type="OPERATOR",
+        resource=row.service_id,
+        details={"serviceId": row.service_id, "credentialId": row.credential_id},
+        occurred_at=now,
+    )
     db.commit()
     db.refresh(row)
     logger.info(

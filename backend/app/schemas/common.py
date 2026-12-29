@@ -214,6 +214,37 @@ class PepCredentialStatus(StrEnum):
     EXPIRED = "EXPIRED"
 
 
+class ApprovalRequestStatus(StrEnum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    DENIED = "DENIED"
+    EXPIRED = "EXPIRED"
+    CANCELLED = "CANCELLED"
+
+
+class AuditEventCategory(StrEnum):
+    AUTHENTICATION = "AUTHENTICATION"
+    OPERATOR_RBAC = "OPERATOR_RBAC"
+    AGENT_IDENTITY = "AGENT_IDENTITY"
+    TOOL_GOVERNANCE = "TOOL_GOVERNANCE"
+    POLICY_MANAGEMENT = "POLICY_MANAGEMENT"
+    POLICY_EVALUATION = "POLICY_EVALUATION"
+    APPROVAL_WORKFLOW = "APPROVAL_WORKFLOW"
+    PEP_SECURITY = "PEP_SECURITY"
+    SECURITY_CONFIG = "SECURITY_CONFIG"
+
+
+class AuditOutcome(StrEnum):
+    SUCCESS = "SUCCESS"
+    FAILURE = "FAILURE"
+    ALLOWED = "ALLOWED"
+    DENIED = "DENIED"
+    REQUIRE_APPROVAL = "REQUIRE_APPROVAL"
+    APPROVED = "APPROVED"
+    EXPIRED = "EXPIRED"
+    CANCELLED = "CANCELLED"
+
+
 class DataSourceMetaSchema(CamelCaseModel):
     """Matches DataSourceMeta interface in frontend/src/types/domain.ts."""
 
