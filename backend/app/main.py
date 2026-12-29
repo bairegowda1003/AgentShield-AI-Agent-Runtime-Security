@@ -31,7 +31,17 @@ _SENSITIVE_INPUT_FIELDS = frozenset(
         "challenge",
         "secret",
         "password",
+        "currentPassword",
+        "current_password",
+        "newPassword",
+        "new_password",
         "token",
+        "accessToken",
+        "access_token",
+        "issuedToken",
+        "issued_token",
+        "x-pep-token",
+        "x-bootstrap-token",
     }
 )
 

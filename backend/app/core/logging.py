@@ -17,12 +17,18 @@ class SensitiveRedactionFilter(logging.Filter):
     _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         (re.compile(r"(Bearer\s+)[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE), r"\1[REDACTED]"),
         (
+            re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),
+            "[REDACTED_JWT]",
+        ),
+        (re.compile(r"agsp_[a-z0-9_]+\.[A-Za-z0-9_-]+"), "[REDACTED_PEP_TOKEN]"),
+        (re.compile(r"scrypt\$\d+\$\d+\$\d+\$[^\s]+"), "[REDACTED_PASSWORD_HASH]"),
+        (
             re.compile(r"([a-zA-Z][a-zA-Z0-9+.\-]*://)([^:/@\s]+):([^@\s]+)@"),
             r"\1[REDACTED]:[REDACTED]@",
         ),
         (
             re.compile(
-                r"((?:password|secret|api_key|token)\s*[:=]\s*)([^\s,;]+)",
+                r"((?:password|secret|api_key|token|x-pep-token|x-bootstrap-token|issuedToken|issued_token)\s*[:=]\s*)([^\s,;]+)",
                 re.IGNORECASE,
             ),
             r"\1[REDACTED]",

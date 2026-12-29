@@ -28,6 +28,15 @@ class Settings(BaseSettings):
     challenge_max_attempts: int = Field(default=3, ge=1, le=10)
     challenge_max_active_pending: int = Field(default=3, ge=1, le=10)
 
+    # Phase 2D: Environment-driven operator JWT, bootstrap, and PEP service credentials.
+    # Leave unset by default so misconfigured/unbootstrapped deployments fail closed.
+    operator_jwt_secret: str | None = Field(default=None, min_length=32)
+    operator_jwt_ttl_seconds: int = Field(default=1800, ge=60, le=86400)
+    operator_jwt_issuer: str = "agentshield-control-plane"
+    operator_jwt_audience: str = "agentshield-operator-api"
+    operator_bootstrap_token: str | None = Field(default=None, min_length=32)
+    pep_service_credentials_json: str | None = None
+
     @computed_field
     @property
     def resolved_database_url(self) -> str:
