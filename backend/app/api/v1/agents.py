@@ -15,9 +15,14 @@ from app.schemas.agent import (
     ChallengeResponse,
 )
 from app.schemas.common import AgentIdentityStatus, AgentStatus, RiskTier
-from app.security.operator_auth import OperatorPrincipal, require_operator_admin
+from app.security.operator_auth import (
+    OperatorPrincipal,
+    require_operator_admin,
+    require_operator_reader,
+)
 from app.security.rate_limiter import (
     enforce_challenge_rate_limit,
+    enforce_registration_rate_limit,
     enforce_verification_rate_limit,
 )
 from app.services import agent_service
@@ -29,6 +34,7 @@ router = APIRouter(prefix="/agents", tags=["agents"])
     "",
     response_model=AgentResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_registration_rate_limit)],
     summary="Register an autonomous AI agent with an Ed25519 public key",
 )
 def register_agent_endpoint(
@@ -41,14 +47,14 @@ def register_agent_endpoint(
 @router.get(
     "",
     response_model=list[AgentResponse],
-    summary="List registered AI agents (admin-gated; 501 until Operator Auth RBAC)",
+    summary="List registered AI agents (RBAC reader+)",
 )
 def list_agents_endpoint(
     search: str | None = Query(default=None),
     agent_status: AgentStatus | None = Query(default=None, alias="status"),
     identity_status: AgentIdentityStatus | None = Query(default=None, alias="identityStatus"),
     risk_tier: RiskTier | None = Query(default=None, alias="riskTier"),
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    _operator: OperatorPrincipal = Depends(require_operator_reader),
     db: Session = Depends(get_db),
 ) -> list[AgentResponse]:
     return agent_service.list_agents(
@@ -63,11 +69,11 @@ def list_agents_endpoint(
 @router.get(
     "/{agent_id}",
     response_model=AgentDetailResponse,
-    summary="Retrieve agent identity details, requested tools, and lifecycle history (admin-gated; 501 until Operator Auth RBAC)",
+    summary="Retrieve agent identity details, requested tools, and lifecycle history (RBAC reader+)",
 )
 def get_agent_detail_endpoint(
     agent_id: str,
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    _operator: OperatorPrincipal = Depends(require_operator_reader),
     db: Session = Depends(get_db),
 ) -> AgentDetailResponse:
     return agent_service.get_agent_detail(db, agent_id)
@@ -76,7 +82,7 @@ def get_agent_detail_endpoint(
 @router.patch(
     "/{agent_id}",
     response_model=AgentResponse,
-    summary="Update non-identity agent metadata and requested manifest (501 until Operator Auth RBAC)",
+    summary="Update non-identity agent metadata and requested manifest (admin RBAC)",
 )
 def update_agent_endpoint(
     agent_id: str,

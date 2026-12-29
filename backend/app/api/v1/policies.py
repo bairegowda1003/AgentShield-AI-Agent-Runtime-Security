@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -21,6 +21,7 @@ from app.security.operator_auth import (
     OperatorPrincipal,
     PepPrincipal,
     require_operator_admin,
+    require_operator_reader,
     require_pep_service_auth,
 )
 from app.services import policy_service
@@ -50,11 +51,11 @@ def create_policy_endpoint(
 @router.get(
     "/policies",
     response_model=list[PolicyResponse],
-    summary="List security policies (admin-gated)",
+    summary="List security policies (RBAC reader+)",
 )
 def list_policies_endpoint(
     policy_status: PolicyLifecycleStatus | None = Query(default=None, alias="status"),
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    _operator: OperatorPrincipal = Depends(require_operator_reader),
     db: Session = Depends(get_db),
 ) -> list[PolicyResponse]:
     return policy_service.list_policies(db, status_filter=policy_status)
@@ -63,11 +64,11 @@ def list_policies_endpoint(
 @router.get(
     "/policies/{policy_id}",
     response_model=PolicyResponse,
-    summary="Get security policy details (admin-gated)",
+    summary="Get security policy details (RBAC reader+)",
 )
 def get_policy_endpoint(
     policy_id: str,
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    _operator: OperatorPrincipal = Depends(require_operator_reader),
     db: Session = Depends(get_db),
 ) -> PolicyResponse:
     return policy_service.get_policy(db, policy_id)
@@ -136,11 +137,11 @@ def assign_policy_endpoint(
 @router.get(
     "/policies/{policy_id}/assignments",
     response_model=list[PolicyAssignmentResponse],
-    summary="List explicit agent assignments for a policy (admin-gated)",
+    summary="List explicit agent assignments for a policy (RBAC reader+)",
 )
 def list_policy_assignments_endpoint(
     policy_id: str,
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    _operator: OperatorPrincipal = Depends(require_operator_reader),
     db: Session = Depends(get_db),
 ) -> list[PolicyAssignmentResponse]:
     return policy_service.list_policy_assignments(db, policy_id)
@@ -175,11 +176,11 @@ def authorize_tool_endpoint(
 @router.get(
     "/agents/{agent_id}/tools",
     response_model=list[AgentToolGovernanceResponse],
-    summary="List bound tools and explicit authorizations for an agent (admin-gated)",
+    summary="List bound tools and explicit authorizations for an agent (RBAC reader+)",
 )
 def list_agent_tools_endpoint(
     agent_id: str,
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    _operator: OperatorPrincipal = Depends(require_operator_reader),
     db: Session = Depends(get_db),
 ) -> list[AgentToolGovernanceResponse]:
     return policy_service.list_agent_tools_governance(db, agent_id)
@@ -213,28 +214,37 @@ def revoke_tool_endpoint(
 @router.post(
     "/policy/evaluate",
     response_model=PolicyEvaluationResponse,
-    summary="Evaluate agent tool access deterministically (fail-closed 501 until PEP auth)",
+    summary="Evaluate agent tool access deterministically (trusted PEP credential required)",
 )
 def evaluate_policy_endpoint(
     payload: PolicyEvaluateRequest,
     request: Request,
-    _pep: PepPrincipal = Depends(require_pep_service_auth),
+    pep: PepPrincipal = Depends(require_pep_service_auth),
     db: Session = Depends(get_db),
 ) -> PolicyEvaluationResponse:
+    supplied_env = payload.context.get("request.environment")
+    if supplied_env is not None and supplied_env.lower() != pep.environment.lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="PEP credential cannot assert a mismatched request.environment context.",
+        )
+    bound_context = dict(payload.context)
+    bound_context["request.environment"] = pep.environment
+    trusted_payload = payload.model_copy(update={"context": bound_context})
     request_id = getattr(request.state, "request_id", "req-untracked")
-    return policy_service.evaluate_agent_tool_request(db, payload, request_id=request_id)
+    return policy_service.evaluate_agent_tool_request(db, trusted_payload, request_id=request_id)
 
 
 @router.get(
     "/policy/decisions",
     response_model=list[PolicyDecisionResponse],
-    summary="List recorded deterministic policy evaluation audit decisions (admin-gated)",
+    summary="List recorded deterministic policy evaluation audit decisions (RBAC reader+)",
 )
 def list_policy_decisions_endpoint(
     agent_id: str | None = Query(default=None, alias="agentId"),
     decision: PolicyDecisionType | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    _operator: OperatorPrincipal = Depends(require_operator_reader),
     db: Session = Depends(get_db),
 ) -> list[PolicyDecisionResponse]:
     return policy_service.list_policy_decisions(
@@ -248,11 +258,11 @@ def list_policy_decisions_endpoint(
 @router.get(
     "/policy/decisions/{decision_id}",
     response_model=PolicyDecisionResponse,
-    summary="Retrieve a specific policy evaluation audit decision (admin-gated)",
+    summary="Retrieve a specific policy evaluation audit decision (RBAC reader+)",
 )
 def get_policy_decision_endpoint(
     decision_id: str,
-    _operator: OperatorPrincipal = Depends(require_operator_admin),
+    _operator: OperatorPrincipal = Depends(require_operator_reader),
     db: Session = Depends(get_db),
 ) -> PolicyDecisionResponse:
     return policy_service.get_policy_decision(db, decision_id)

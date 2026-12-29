@@ -201,6 +201,19 @@ class DataSourceMode(StrEnum):
     LIVE_BACKEND = "LIVE_BACKEND"
 
 
+class OperatorRole(StrEnum):
+    SUPER_ADMIN = "SUPER_ADMIN"
+    SECURITY_ADMIN = "SECURITY_ADMIN"
+    SECURITY_ANALYST = "SECURITY_ANALYST"
+    AUDITOR = "AUDITOR"
+
+
+class PepCredentialStatus(StrEnum):
+    ACTIVE = "ACTIVE"
+    REVOKED = "REVOKED"
+    EXPIRED = "EXPIRED"
+
+
 class DataSourceMetaSchema(CamelCaseModel):
     """Matches DataSourceMeta interface in frontend/src/types/domain.ts."""
 

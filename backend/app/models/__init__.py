@@ -4,6 +4,11 @@ from app.models.agent import (
     AgentLifecycleEvent,
     AgentTool,
 )
+from app.models.auth import (
+    OperatorAccount,
+    PepServiceCredential,
+    RevokedOperatorToken,
+)
 from app.models.policy import (
     PolicyAssignment,
     PolicyDecision,
@@ -17,8 +22,11 @@ __all__ = [
     "AgentIdentityChallenge",
     "AgentLifecycleEvent",
     "AgentTool",
+    "OperatorAccount",
+    "PepServiceCredential",
     "PolicyAssignment",
     "PolicyDecision",
+    "RevokedOperatorToken",
     "SecurityPolicy",
     "SystemMetadata",
     "ToolAuthorization",
