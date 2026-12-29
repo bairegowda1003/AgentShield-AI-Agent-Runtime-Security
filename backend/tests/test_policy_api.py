@@ -1,16 +1,28 @@
 import base64
+from datetime import datetime, timezone
 from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
+from app.schemas.common import OperatorRole
 from app.security.operator_auth import (
     OperatorPrincipal,
     PepPrincipal,
-    require_operator_admin,
+    get_current_operator,
     require_pep_service_auth,
 )
+
+
+def _admin_principal() -> OperatorPrincipal:
+    return OperatorPrincipal(
+        operator_id="admin-op-01",
+        username="admin01",
+        role=OperatorRole.SECURITY_ADMIN,
+        jti="jti_admin_01",
+        expires_at=datetime(2099, 1, 1, tzinfo=timezone.utc),
+    )
 
 
 def _register_and_verify_via_api(client: TestClient, slug: str) -> tuple[str, str]:
@@ -72,7 +84,7 @@ def _valid_policy_payload(policy_key: str, agent_slug: str) -> dict:
     }
 
 
-def test_policy_evaluation_and_decision_routes_fail_closed_501_without_auth(
+def test_policy_evaluation_and_decision_routes_fail_closed_401_without_auth(
     client: TestClient,
 ) -> None:
     agent_id, _ = _register_and_verify_via_api(client, "mgmt-auth-agent")
@@ -114,13 +126,10 @@ def test_policy_evaluation_and_decision_routes_fail_closed_501_without_auth(
 
     for method, path, body in unauth_calls:
         res = client.request(method, path, json=body)
-        assert res.status_code == 501, f"Expected 501 for {method} {path}, got {res.status_code}"
+        assert res.status_code == 401, f"Expected 401 for {method} {path}, got {res.status_code}"
 
     # Verify failed-closed unauthenticated POST /policy/evaluate created ZERO PolicyDecision rows
-    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
-        operator_id="audit-reader",
-        role="ADMIN",
-    )
+    client.app.dependency_overrides[get_current_operator] = _admin_principal
     try:
         assert client.get("/api/v1/policy/decisions").json() == []
         # Operator admin override alone must NOT bypass separate PEP auth on /policy/evaluate
@@ -134,10 +143,10 @@ def test_policy_evaluation_and_decision_routes_fail_closed_501_without_auth(
                 "requestedScope": "search:public_web",
             },
         )
-        assert pep_blocked.status_code == 501
+        assert pep_blocked.status_code == 401
         assert client.get("/api/v1/policy/decisions").json() == []
     finally:
-        client.app.dependency_overrides.pop(require_operator_admin, None)
+        client.app.dependency_overrides.pop(get_current_operator, None)
 
 
 def test_policy_api_end_to_end_management_evaluation_validation_and_audit(
@@ -145,13 +154,12 @@ def test_policy_api_end_to_end_management_evaluation_validation_and_audit(
 ) -> None:
     agent_id, fingerprint = _register_and_verify_via_api(client, "api-e2e-agent")
 
-    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
-        operator_id="admin-op-01",
-        role="ADMIN",
-    )
+    client.app.dependency_overrides[get_current_operator] = _admin_principal
     client.app.dependency_overrides[require_pep_service_auth] = lambda: PepPrincipal(
         service_id="pep-gateway-01",
-        environment="test",
+        environment="development",
+        credential_id="pcr_test_01",
+        auth_source="db",
     )
     try:
         # Validation checks (wildcards, unsupported actions, extra fields, non-canonical resource paths)
@@ -319,5 +327,5 @@ def test_policy_api_end_to_end_management_evaluation_validation_and_audit(
         assert deact_res.status_code == 200
         assert deact_res.json()["status"] == "INACTIVE"
     finally:
-        client.app.dependency_overrides.pop(require_operator_admin, None)
+        client.app.dependency_overrides.pop(get_current_operator, None)
         client.app.dependency_overrides.pop(require_pep_service_auth, None)

@@ -10,16 +10,28 @@ from app.db.base import Base
 from app.db.session import build_engine, get_db
 from app.main import create_app
 from app.models.system_metadata import SystemMetadata
-from app.security.rate_limiter import challenge_rate_limiter, verify_rate_limiter
+from app.security.rate_limiter import (
+    challenge_rate_limiter,
+    login_rate_limiter,
+    pep_evaluate_rate_limiter,
+    registration_rate_limiter,
+    verify_rate_limiter,
+)
 
 
 @pytest.fixture(autouse=True)
 def reset_rate_limiters() -> Generator[None, None, None]:
     challenge_rate_limiter.reset()
     verify_rate_limiter.reset()
+    registration_rate_limiter.reset()
+    login_rate_limiter.reset()
+    pep_evaluate_rate_limiter.reset()
     yield
     challenge_rate_limiter.reset()
     verify_rate_limiter.reset()
+    registration_rate_limiter.reset()
+    login_rate_limiter.reset()
+    pep_evaluate_rate_limiter.reset()
 
 
 @pytest.fixture()
@@ -34,6 +46,8 @@ def test_settings(test_db_path: Path) -> Settings:
         app_env="development",
         database_url=f"sqlite:///{test_db_path.as_posix()}",
         cors_origins="http://localhost:5173,http://127.0.0.1:5173",
+        operator_jwt_secret="test-only-operator-jwt-signing-key-min-32-chars",
+        operator_bootstrap_token="test-only-bootstrap-token-minimum-32-chars",
     )
 
 

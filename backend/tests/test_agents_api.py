@@ -1,5 +1,5 @@
 import base64
-from datetime import datetime
+from datetime import datetime, timezone
 
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -11,12 +11,23 @@ from cryptography.hazmat.primitives.serialization import (
 )
 from fastapi.testclient import TestClient
 
+from app.schemas.common import OperatorRole
 from app.security.ed25519_identity import (
     build_rotation_bind_message,
     parse_and_canonicalize_ed25519_public_key,
 )
-from app.security.operator_auth import OperatorPrincipal, require_operator_admin
+from app.security.operator_auth import OperatorPrincipal, get_current_operator
 from app.security.rate_limiter import challenge_rate_limiter
+
+
+def _test_admin_principal() -> OperatorPrincipal:
+    return OperatorPrincipal(
+        operator_id="test-sec-admin",
+        username="secadmin",
+        role=OperatorRole.SECURITY_ADMIN,
+        jti="jti_test_admin",
+        expires_at=datetime(2099, 1, 1, tzinfo=timezone.utc),
+    )
 
 
 def _gen_keypair_pem() -> tuple[Ed25519PrivateKey, str, str]:
@@ -100,14 +111,11 @@ def test_agent_api_full_lifecycle_duplicate_checks_and_no_secret_leakage(
     dup_key = client.post("/api/v1/agents", json=_base_payload("other-slug-agent", pub_pem))
     assert dup_key.status_code == 409
 
-    # 2. List & Detail require operator authentication (501 fail-closed without RBAC)
-    assert client.get("/api/v1/agents", params={"search": "finops"}).status_code == 501
-    assert client.get(f"/api/v1/agents/{created['id']}").status_code == 501
+    # 2. List & Detail require operator authentication (401 without Bearer JWT)
+    assert client.get("/api/v1/agents", params={"search": "finops"}).status_code == 401
+    assert client.get(f"/api/v1/agents/{created['id']}").status_code == 401
 
-    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
-        operator_id="test-sec-admin",
-        role="ADMIN",
-    )
+    client.app.dependency_overrides[get_current_operator] = _test_admin_principal
     try:
         list_resp = client.get("/api/v1/agents", params={"search": "finops"})
         assert list_resp.status_code == 200
@@ -119,7 +127,7 @@ def test_agent_api_full_lifecycle_duplicate_checks_and_no_secret_leakage(
         assert detail["toolManifest"][0]["authorizationStatus"] == "REQUESTED"
         assert detail["lifecycleEvents"][0]["action"] == "REGISTERED"
     finally:
-        client.app.dependency_overrides.pop(require_operator_admin, None)
+        client.app.dependency_overrides.pop(get_current_operator, None)
 
     # 3. Challenge & Verify
     ch_resp = client.post(f"/api/v1/agents/{created['id']}/challenge", json={"purpose": "VERIFY_IDENTITY"})
@@ -165,14 +173,14 @@ def test_agent_api_full_lifecycle_duplicate_checks_and_no_secret_leakage(
     assert cross_resp.status_code == 404
 
 
-def test_admin_endpoints_fail_closed_501_without_operator_auth_and_work_with_override(
+def test_admin_endpoints_fail_closed_401_without_operator_auth_and_work_with_admin(
     client: TestClient,
 ) -> None:
     priv, pub_pem, _ = _gen_keypair_pem()
     created = client.post("/api/v1/agents", json=_base_payload("admin-gated-agent", pub_pem)).json()
     agent_id = created["id"]
 
-    # Unauthenticated admin & sensitive read routes must return fail-closed HTTP 501
+    # Unauthenticated admin & sensitive read routes must return fail-closed HTTP 401
     for method, path, body in (
         ("GET", "/api/v1/agents", None),
         ("GET", f"/api/v1/agents/{agent_id}", None),
@@ -186,7 +194,7 @@ def test_admin_endpoints_fail_closed_501_without_operator_auth_and_work_with_ove
         ),
     ):
         resp = client.request(method, path, json=body)
-        assert resp.status_code == 501
+        assert resp.status_code == 401
 
     # Verify first so suspend -> activate -> revoke transitions can be tested via DI override
     ch = client.post(f"/api/v1/agents/{agent_id}/challenge").json()
@@ -199,10 +207,7 @@ def test_admin_endpoints_fail_closed_501_without_operator_auth_and_work_with_ove
         },
     )
 
-    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
-        operator_id="test-sec-admin",
-        role="ADMIN",
-    )
+    client.app.dependency_overrides[get_current_operator] = _test_admin_principal
     try:
         susp = client.post(
             f"/api/v1/agents/{agent_id}/suspend",
@@ -233,7 +238,7 @@ def test_admin_endpoints_fail_closed_501_without_operator_auth_and_work_with_ove
         )
         assert retry_act.status_code == 409
     finally:
-        client.app.dependency_overrides.pop(require_operator_admin, None)
+        client.app.dependency_overrides.pop(get_current_operator, None)
 
 
 def test_challenge_rate_limit_and_active_pending_cap_protect_availability(
@@ -360,10 +365,7 @@ def test_patch_metadata_validation_whitespace_rejection_and_scope_limits(
         == 200
     )
 
-    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
-        operator_id="test-sec-admin",
-        role="ADMIN",
-    )
+    client.app.dependency_overrides[get_current_operator] = _test_admin_principal
     try:
         grant_res = client.post(
             f"/api/v1/agents/{h03_id}/tools/web_search/authorize",
@@ -371,9 +373,9 @@ def test_patch_metadata_validation_whitespace_rejection_and_scope_limits(
         )
         assert grant_res.status_code == 200
     finally:
-        client.app.dependency_overrides.pop(require_operator_admin, None)
+        client.app.dependency_overrides.pop(get_current_operator, None)
 
-    # H-03: Unauthenticated PATCH must fail closed with 501 and leave attributes, tools, and grants intact
+    # H-03: Unauthenticated PATCH must fail closed with 401 and leave attributes, tools, and grants intact
     unauth_patch = client.patch(
         f"/api/v1/agents/{h03_id}",
         json={
@@ -384,12 +386,9 @@ def test_patch_metadata_validation_whitespace_rejection_and_scope_limits(
             "requestedPermissions": ["admin:all"],
         },
     )
-    assert unauth_patch.status_code == 501
+    assert unauth_patch.status_code == 401
 
-    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
-        operator_id="test-sec-admin",
-        role="ADMIN",
-    )
+    client.app.dependency_overrides[get_current_operator] = _test_admin_principal
     try:
         after_unauth = client.get(f"/api/v1/agents/{h03_id}").json()
         assert after_unauth["riskTier"] == "MODERATE"
@@ -456,7 +455,7 @@ def test_patch_metadata_validation_whitespace_rejection_and_scope_limits(
             == 409
         )
     finally:
-        client.app.dependency_overrides.pop(require_operator_admin, None)
+        client.app.dependency_overrides.pop(get_current_operator, None)
 
 
 def test_http_key_rotation_requires_valid_old_and_new_signatures(
@@ -509,14 +508,11 @@ def test_http_key_rotation_requires_valid_old_and_new_signatures(
         },
     )
     assert bad_old.status_code == 401
-    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
-        operator_id="test-sec-admin",
-        role="ADMIN",
-    )
+    client.app.dependency_overrides[get_current_operator] = _test_admin_principal
     try:
         assert client.get(f"/api/v1/agents/{agent_id}").json()["identityFingerprint"] == created["identityFingerprint"]
     finally:
-        client.app.dependency_overrides.pop(require_operator_admin, None)
+        client.app.dependency_overrides.pop(get_current_operator, None)
 
     # Attempt 2: incorrect newSignature -> 401 and existing key untouched
     bad_new = client.post(
@@ -530,14 +526,11 @@ def test_http_key_rotation_requires_valid_old_and_new_signatures(
         },
     )
     assert bad_new.status_code == 401
-    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
-        operator_id="test-sec-admin",
-        role="ADMIN",
-    )
+    client.app.dependency_overrides[get_current_operator] = _test_admin_principal
     try:
         assert client.get(f"/api/v1/agents/{agent_id}").json()["identityFingerprint"] == created["identityFingerprint"]
     finally:
-        client.app.dependency_overrides.pop(require_operator_admin, None)
+        client.app.dependency_overrides.pop(get_current_operator, None)
 
     # Attempt 3: valid dual signatures succeed -> 200 and new key becomes authoritative
     ok_rot = client.post(
@@ -552,14 +545,11 @@ def test_http_key_rotation_requires_valid_old_and_new_signatures(
     )
     assert ok_rot.status_code == 200
     assert ok_rot.json()["identityFingerprint"] == new_fp
-    client.app.dependency_overrides[require_operator_admin] = lambda: OperatorPrincipal(
-        operator_id="test-sec-admin",
-        role="ADMIN",
-    )
+    client.app.dependency_overrides[get_current_operator] = _test_admin_principal
     try:
         assert client.get(f"/api/v1/agents/{agent_id}").json()["identityFingerprint"] == new_fp
     finally:
-        client.app.dependency_overrides.pop(require_operator_admin, None)
+        client.app.dependency_overrides.pop(get_current_operator, None)
 
     # Old key is no longer accepted on follow-up challenge; new key verifies cleanly
     follow_ch = client.post(f"/api/v1/agents/{agent_id}/challenge").json()
