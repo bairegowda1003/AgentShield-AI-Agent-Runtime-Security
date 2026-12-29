@@ -1,13 +1,13 @@
-# AgentShield Backend (Phase 2A + Phase 2B Identity)
+# AgentShield Backend (Phases 2A–2E)
 
 Runtime Security and Governance Control Plane for Autonomous AI Agents.
 
 ## Environment & Requirements
 
 - **OS:** Windows 11 (`8 GB` RAM)
-- **Python:** `3.12.4` explicitly (`py -3.12` — do not use bare `py` if Python `3.14` is default)
+- **Python:** `3.12.4` explicitly (`py -3.12`)
 - **Database:** SQLite (`backend/data/agentshield.db`) via SQLAlchemy 2.0 + Alembic migrations (structured for future PostgreSQL migration)
-- **Cryptography:** PyCA `cryptography` (Ed25519 public-key identity verification)
+- **Cryptography:** Python 3.12 stdlib `hashlib.scrypt` + `hmac` + PyCA `cryptography` (Ed25519 workload identity, HS256 operator JWTs, SHA-256 hash-chained audit logs)
 
 ## Setup
 
@@ -18,55 +18,66 @@ py -3.12 -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-Optional environment overrides: copy `.env.example` to `.env` inside `backend/`.
+Copy `.env.example` to `.env` inside `backend/` and set strong local secrets before enabling login/bootstrap:
+- `OPERATOR_JWT_SECRET` (minimum 32 characters; login and token checks fail closed without it)
+- `OPERATOR_BOOTSTRAP_TOKEN` (optional minimum 32-character token if bootstrapping via HTTP instead of CLI)
+- `PEP_SERVICE_CREDENTIALS_JSON` (optional environment-configured PEP credentials alongside DB-managed credentials)
 
 ## Database Initialization & Alembic Migrations
 
-Run migrations to initialize or upgrade `backend/data/agentshield.db`:
+Run migrations from `backend\` to initialize or upgrade `backend/data/agentshield.db`:
 
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m alembic upgrade head
 ```
 
-Current migrations:
+Migrations:
 - `20261225_0001`: `system_metadata` foundation table
-- `20261226_0002`: `agents`, `agent_identity_challenges`, `agent_tools`, and `agent_lifecycle_events` tables
+- `20261226_0002`: `agents`, `agent_identity_challenges`, `agent_tools`, and `agent_lifecycle_events`
+- `20261227_0003`: `security_policies`, `policy_assignments`, `tool_authorizations`, and `policy_decisions`
+- `20261229_0004`: `operator_accounts`, `revoked_operator_tokens`, and `pep_service_credentials`
+- `20261229_0005`: `approval_requests` and `audit_events`
 
-**SQLite Inspection (DB Browser for SQLite):**
-Open `backend/data/agentshield.db` in DB Browser for SQLite to inspect `alembic_version`, `system_metadata`, `agents`, `agent_identity_challenges`, `agent_tools`, and `agent_lifecycle_events`.
+## Initial Admin Bootstrap & Running the Server
 
-## Running the FastAPI Server
+Bootstrap the initial `SUPER_ADMIN` interactively (no default password is ever shipped):
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+.\.venv\Scripts\python.exe -m app.cli bootstrap-admin --username secadmin --email secadmin@example.com --full-name "Security Admin"
 ```
 
-### Implemented API Endpoints (`/api/v1`)
-- **Health (Phase 2A):** `GET /api/v1/health`, `GET /api/v1/health/database`
-- **Agent Identity & Registration (Phase 2B):**
-  - `POST /api/v1/agents` — Register agent with Ed25519 SPKI public key (`PENDING_VERIFICATION`)
-  - `GET /api/v1/agents` — List/filter registered agents
-  - `GET /api/v1/agents/{agent_id}` — Detailed agent identity, requested tools, and lifecycle history
-  - `PATCH /api/v1/agents/{agent_id}` — Update non-identity metadata
-  - `POST /api/v1/agents/{agent_id}/challenge` — Issue single-use 256-bit anti-replay challenge (`120s` TTL)
-  - `POST /api/v1/agents/{agent_id}/verify` — Verify Ed25519 signature atomically and activate agent
-  - `POST /api/v1/agents/{agent_id}/rotate-key` — Self-service dual-proof key rotation
-- **Admin-Gated Lifecycle Endpoints (Fail-Closed `501` Until Operator Auth RBAC):**
-  - `POST /api/v1/agents/{agent_id}/suspend`
-  - `POST /api/v1/agents/{agent_id}/activate`
-  - `POST /api/v1/agents/{agent_id}/revoke`
-  - `POST /api/v1/agents/{agent_id}/recovery-rotate-key`
+Start FastAPI:
 
-### Explicit Scope Boundaries
-- Only `ED25519_KEY` is operational in Phase 2B (`SPIFFE_X509` and `SIGNED_JWT` fail validation cleanly).
-- Registration stores tools as `REQUESTED` only — deterministic tool authorization belongs to Phase 2C Policy Enforcement.
-- Administrative lifecycle HTTP routes fail closed (`501 Not Implemented`) until Operator Authentication / RBAC is implemented.
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+## Implemented API Endpoints (`/api/v1`)
+- **Health (Phase 2A):** `GET /api/v1/health`, `GET /api/v1/health/database`
+- **Authentication & Operators (Phase 2D):**
+  - `POST /api/v1/auth/bootstrap`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`, `POST /api/v1/auth/change-password`
+  - `POST /api/v1/operators`, `GET /api/v1/operators`, `PATCH /api/v1/operators/{operator_id}` (`SUPER_ADMIN` only)
+  - `POST /api/v1/pep-credentials`, `GET /api/v1/pep-credentials`, `POST /api/v1/pep-credentials/{service_id}/rotate`, `POST /api/v1/pep-credentials/{service_id}/revoke` (`SUPER_ADMIN` / `SECURITY_ADMIN`)
+- **Agent Identity & Lifecycle (Phase 2B + RBAC):**
+  - `POST /api/v1/agents` (rate-limited `10/60s` per IP; creates `PENDING_VERIFICATION` agent only)
+  - `POST /api/v1/agents/{agent_id}/challenge`, `POST /api/v1/agents/{agent_id}/verify`, `POST /api/v1/agents/{agent_id}/rotate-key`
+  - `GET /api/v1/agents`, `GET /api/v1/agents/{agent_id}` (RBAC reader+)
+  - `PATCH /api/v1/agents/{agent_id}`, `POST /suspend`, `POST /activate`, `POST /revoke`, `POST /recovery-rotate-key` (`SUPER_ADMIN` / `SECURITY_ADMIN`)
+- **Deterministic Policy Engine & Tool Governance (Phase 2C + PEP Auth):**
+  - Policy CRUD/activate/deactivate/assignments & tool `authorize`/`revoke` (`SUPER_ADMIN` / `SECURITY_ADMIN`; reads RBAC reader+)
+  - `POST /api/v1/policy/evaluate` (`X-PEP-Token` trusted PEP auth only; rate-limited `120/60s`; binds `request.environment`)
+  - `GET /api/v1/policy/decisions`, `GET /api/v1/policy/decisions/{decision_id}` (RBAC reader+)
+- **Human-in-the-Loop Approvals & Tamper-Evident Audit Chain (Phase 2E):**
+  - `POST /api/v1/approvals`, `POST /api/v1/approvals/{approval_id}/approve`, `POST /api/v1/approvals/{approval_id}/deny`, `POST /api/v1/approvals/{approval_id}/cancel` (`SUPER_ADMIN` / `SECURITY_ADMIN`, self-approval blocked)
+  - `GET /api/v1/approvals`, `GET /api/v1/approvals/pending`, `GET /api/v1/approvals/history`, `GET /api/v1/approvals/{approval_id}` (RBAC reader+)
+  - `GET /api/v1/audit/events`, `GET /api/v1/audit/events/{event_id}`, `GET /api/v1/audit/verify` (RBAC reader+)
 
 ## Running Tests
 
 ```powershell
-cd backend
-.\.venv\Scripts\python.exe -m pytest -v
+cd C:\Users\BAIRE GOWDA\Downloads\AgentShield
+backend\.venv\Scripts\python.exe -m pytest backend\tests -q
 ```

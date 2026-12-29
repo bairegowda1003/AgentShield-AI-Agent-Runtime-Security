@@ -79,7 +79,7 @@ def test_alembic_0004_upgrade_downgrade_roundtrip(tmp_path: Path, monkeypatch) -
     alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
 
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, "20261229_0004")
     with sqlite3.connect(temp_db) as conn:
         tables = {
             r[0]
@@ -102,7 +102,7 @@ def test_alembic_0004_upgrade_downgrade_roundtrip(tmp_path: Path, monkeypatch) -
         assert "operator_accounts" not in tables_down
         assert "pep_service_credentials" not in tables_down
 
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, "20261229_0004")
     with sqlite3.connect(temp_db) as conn:
         assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == ("20261229_0004",)
 

@@ -12,6 +12,7 @@ from app.main import create_app
 from app.models.system_metadata import SystemMetadata
 from app.security.rate_limiter import (
     challenge_rate_limiter,
+    login_ip_rate_limiter,
     login_rate_limiter,
     pep_evaluate_rate_limiter,
     registration_rate_limiter,
@@ -25,12 +26,14 @@ def reset_rate_limiters() -> Generator[None, None, None]:
     verify_rate_limiter.reset()
     registration_rate_limiter.reset()
     login_rate_limiter.reset()
+    login_ip_rate_limiter.reset()
     pep_evaluate_rate_limiter.reset()
     yield
     challenge_rate_limiter.reset()
     verify_rate_limiter.reset()
     registration_rate_limiter.reset()
     login_rate_limiter.reset()
+    login_ip_rate_limiter.reset()
     pep_evaluate_rate_limiter.reset()
 
 
