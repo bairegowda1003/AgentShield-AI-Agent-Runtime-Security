@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Bot, X } from 'lucide-react';
+import { Bot, KeyRound, X } from 'lucide-react';
 import type { AgentIdentity } from '@/types/domain';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   AVAILABLE_PERMISSIONS,
   AVAILABLE_TOOLS,
@@ -23,6 +24,7 @@ const agentFormSchema = z.object({
   modelProvider: z.string().min(2, 'Select a model provider'),
   modelName: z.string().min(2, 'Model name is required'),
   verificationMethod: z.enum(['SPIFFE_X509', 'ED25519_KEY', 'SIGNED_JWT']),
+  publicKeyPem: z.string().optional().default(''),
   endpoint: z
     .string()
     .trim()
@@ -38,11 +40,28 @@ const agentFormSchema = z.object({
 
 export type AgentRegistrationValues = z.infer<typeof agentFormSchema>;
 
+async function generateEphemeralEd25519SpkiPem(): Promise<string> {
+  const pair = (await window.crypto.subtle.generateKey(
+    { name: 'Ed25519' },
+    false,
+    ['sign', 'verify']
+  )) as CryptoKeyPair;
+  const spki = await window.crypto.subtle.exportKey('spki', pair.publicKey);
+  const bytes = new Uint8Array(spki);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  const b64 = window.btoa(bin);
+  const lines = b64.match(/.{1,64}/g)?.join('\n') ?? b64;
+  return `-----BEGIN PUBLIC KEY-----\n${lines}\n-----END PUBLIC KEY-----`;
+}
+
 interface AgentRegistrationModalProps {
   open: boolean;
   editingAgent: AgentIdentity | null;
   onClose: () => void;
-  onSave: (values: AgentRegistrationValues) => void;
+  onSave: (values: AgentRegistrationValues) => Promise<void> | void;
 }
 
 export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
@@ -51,6 +70,10 @@ export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
   onClose,
   onSave,
 }) => {
+  const { dataMode } = useAuth();
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
   const {
     register,
     handleSubmit,
@@ -67,11 +90,12 @@ export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
       owner: '',
       department: '',
       modelProvider: 'Ollama',
-      modelName: 'llama3.2:latest',
+      modelName: 'llama3.2:1b',
       verificationMethod: 'ED25519_KEY',
+      publicKeyPem: '',
       endpoint: '',
-      assignedTools: ['web_search'],
-      requestedPermissions: ['search:public_web'],
+      assignedTools: ['doc_lookup'],
+      requestedPermissions: ['read:docs'],
       permissionsSummary: '',
       riskTier: 'MODERATE',
     },
@@ -79,6 +103,7 @@ export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    setSubmitError(null);
     if (editingAgent) {
       reset({
         name: editingAgent.name,
@@ -89,6 +114,7 @@ export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
         modelProvider: editingAgent.modelProvider,
         modelName: editingAgent.modelName,
         verificationMethod: editingAgent.verificationMethod,
+        publicKeyPem: '',
         endpoint: editingAgent.endpoint ?? '',
         assignedTools: editingAgent.assignedTools,
         requestedPermissions: editingAgent.requestedPermissions,
@@ -103,11 +129,12 @@ export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
         owner: '',
         department: '',
         modelProvider: 'Ollama',
-        modelName: 'llama3.2:latest',
+        modelName: 'llama3.2:1b',
         verificationMethod: 'ED25519_KEY',
+        publicKeyPem: '',
         endpoint: '',
-        assignedTools: ['web_search'],
-        requestedPermissions: ['search:public_web'],
+        assignedTools: ['doc_lookup'],
+        requestedPermissions: ['read:docs'],
         permissionsSummary: '',
         riskTier: 'MODERATE',
       });
@@ -159,9 +186,13 @@ export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
                 {editingAgent ? `Edit ${editingAgent.name}` : 'Register New Agent'}
               </h2>
               <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                {editingAgent
-                  ? 'Update agent metadata in simulated session registry.'
-                  : 'Creates a demonstration entry with PENDING identity status (no live cryptographic keys issued).'}
+                {dataMode === 'api'
+                  ? editingAgent
+                    ? 'Update agent metadata via PATCH /api/v1/agents/{id}.'
+                    : 'Registers a new agent in PENDING_VERIFICATION using an Ed25519 SPKI public key (private keys are never stored).'
+                  : editingAgent
+                    ? 'Update agent metadata in simulated session registry.'
+                    : 'Creates a demonstration entry with PENDING identity status.'}
               </p>
             </div>
           </div>
@@ -176,10 +207,38 @@ export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
         </div>
 
         <form
-          onSubmit={handleSubmit(onSave)}
+          onSubmit={handleSubmit(async (vals) => {
+            setSubmitError(null);
+            if (dataMode === 'api' && !editingAgent && !(vals.publicKeyPem || '').trim()) {
+              setSubmitError('An Ed25519 SPKI public key PEM is required for backend agent registration.');
+              return;
+            }
+            setSubmitting(true);
+            try {
+              await onSave(vals);
+            } catch (err: unknown) {
+              setSubmitError(err instanceof Error ? err.message : 'Unable to save agent registration.');
+            } finally {
+              setSubmitting(false);
+            }
+          })}
           style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}
         >
           <div className="panel-body form-grid">
+            {submitError && (
+              <div
+                role="alert"
+                style={{
+                  padding: '9px 11px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--status-critical-bg)',
+                  border: '1px solid var(--status-critical-border)',
+                  fontSize: '0.79rem',
+                }}
+              >
+                {submitError}
+              </div>
+            )}
             <div className="form-row-2">
               <div className="form-field">
                 <label className="form-label" htmlFor="reg-agent-name">Agent Name *</label>
@@ -362,20 +421,62 @@ export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
                 id="reg-perm-summary"
                 className="input"
                 {...register('permissionsSummary')}
-                placeholder="e.g. Read-only KB search; external writes require approval"
+                placeholder="e.g. Read-only docs search; reports and alerts policy-gated"
               />
               {errors.permissionsSummary && (
                 <span className="form-error">{errors.permissionsSummary.message}</span>
               )}
             </div>
+
+            {dataMode === 'api' && !editingAgent && (
+              <div className="form-field">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <label className="form-label" htmlFor="reg-pubkey-pem">
+                    Ed25519 Public Key (SPKI PEM) *
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      void generateEphemeralEd25519SpkiPem()
+                        .then((pem) => {
+                          setValue('publicKeyPem', pem, { shouldValidate: true });
+                          setSubmitError(null);
+                        })
+                        .catch(() => {
+                          setSubmitError('Browser WebCrypto Ed25519 unavailable; paste SPKI PEM generated offline.');
+                        });
+                    }}
+                  >
+                    <KeyRound size={13} /> Generate Test Public Key
+                  </button>
+                </div>
+                <textarea
+                  id="reg-pubkey-pem"
+                  className="textarea mono"
+                  rows={4}
+                  {...register('publicKeyPem')}
+                  placeholder={'-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----'}
+                />
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  Only the public key is transmitted and persisted. Private keys never leave your client.
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="panel-footer">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={submitting}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary">
-              {editingAgent ? 'Save Changes' : 'Create Demo Agent'}
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting
+                ? 'Saving...'
+                : editingAgent
+                  ? 'Save Changes'
+                  : dataMode === 'api'
+                    ? 'Register Agent'
+                    : 'Create Demo Agent'}
             </button>
           </div>
         </form>

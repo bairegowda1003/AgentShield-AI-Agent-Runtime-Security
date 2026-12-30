@@ -13,7 +13,10 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAppState } from '@/contexts/AppStateContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { agentsApi } from '@/services/api/agentsApi';
+import { mapBackendAgent } from '@/services/api/mappers';
 import type { AgentIdentity, AgentIdentityStatus, AgentStatus } from '@/types/domain';
 import { formatShortTime, truncateHash } from '@/utils/hash';
 import { DemoBanner } from '@/components/feedback/DemoBanner';
@@ -34,6 +37,7 @@ import { AgentDetailDrawer } from './AgentDetailDrawer';
 
 export const AgentIdentityPage: React.FC = () => {
   const {
+    dataMode,
     agents,
     events,
     auditRecords,
@@ -43,6 +47,7 @@ export const AgentIdentityPage: React.FC = () => {
     updateAgent,
     setAgentOperationalStatus,
   } = useAppState();
+  const { canAdminister } = useAuth();
   const { pushToast } = useToast();
 
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
@@ -55,7 +60,7 @@ export const AgentIdentityPage: React.FC = () => {
   const [editingAgent, setEditingAgent] = useState<AgentIdentity | null>(null);
   const [pendingStatusAction, setPendingStatusAction] = useState<{
     agent: AgentIdentity;
-    targetStatus: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+    targetStatus: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'REVOKED';
   } | null>(null);
 
   const location = useLocation();
@@ -104,9 +109,63 @@ export const AgentIdentityPage: React.FC = () => {
     setFormOpen(true);
   };
 
-  const handleSaveRegistration = (values: AgentRegistrationValues) => {
+  const handleSaveRegistration = async (values: AgentRegistrationValues) => {
     const now = new Date().toISOString();
     const combinedModel = `${values.modelName} (${values.modelProvider})`;
+
+    if (dataMode === 'api') {
+      if (editingAgent) {
+        const res = await agentsApi.updateAgent(editingAgent.id, {
+          name: values.name,
+          purpose: values.purpose,
+          owner: values.owner,
+          department: values.department,
+          modelProvider: values.modelProvider,
+          modelName: values.modelName,
+          endpoint: values.endpoint || undefined,
+          assignedTools: values.assignedTools,
+          requestedPermissions: values.requestedPermissions,
+          permissionsSummary: values.permissionsSummary,
+          riskTier: values.riskTier,
+        });
+        const mapped = mapBackendAgent(res);
+        updateAgent(mapped);
+        if (selectedAgent?.id === mapped.id) setSelectedAgent(mapped);
+        await refreshDashboard();
+        pushToast({
+          title: 'Agent updated in control plane',
+          description: `${mapped.name} (${mapped.id}) saved to backend.`,
+          tone: 'success',
+        });
+      } else {
+        const res = await agentsApi.registerAgent({
+          name: values.name,
+          slug: values.slug,
+          purpose: values.purpose,
+          owner: values.owner,
+          department: values.department,
+          modelProvider: values.modelProvider,
+          modelName: values.modelName,
+          verificationMethod: 'ED25519_KEY',
+          publicKeyPem: (values.publicKeyPem || '').trim(),
+          endpoint: values.endpoint || undefined,
+          assignedTools: values.assignedTools,
+          requestedPermissions: values.requestedPermissions,
+          permissionsSummary: values.permissionsSummary,
+          riskTier: values.riskTier,
+        });
+        const mapped = mapBackendAgent(res);
+        addAgent(mapped);
+        await refreshDashboard();
+        pushToast({
+          title: 'Agent registered (PENDING VERIFICATION)',
+          description: `${mapped.name} created; complete Ed25519 challenge verification before activating.`,
+          tone: 'info',
+        });
+      }
+      setFormOpen(false);
+      return;
+    }
 
     if (editingAgent) {
       const updated: AgentIdentity = {
@@ -164,9 +223,40 @@ export const AgentIdentityPage: React.FC = () => {
     setFormOpen(false);
   };
 
-  const handleConfirmStatusChange = () => {
+  const handleConfirmStatusChange = async () => {
     if (!pendingStatusAction) return;
     const { agent, targetStatus } = pendingStatusAction;
+
+    if (dataMode === 'api') {
+      try {
+        const reasonText = `Operator requested status change to ${targetStatus} via Agent Identity Studio`;
+        const updated =
+          targetStatus === 'ACTIVE'
+            ? await agentsApi.activateAgent(agent.id, reasonText)
+            : targetStatus === 'REVOKED'
+              ? await agentsApi.revokeAgent(agent.id, reasonText)
+              : await agentsApi.suspendAgent(agent.id, reasonText);
+        const mapped = mapBackendAgent(updated);
+        updateAgent(mapped);
+        if (selectedAgent?.id === mapped.id) setSelectedAgent(mapped);
+        await refreshDashboard();
+        pushToast({
+          title: `Agent status updated to ${mapped.status}`,
+          description: `${mapped.name} (${mapped.id}) persisted to control plane.`,
+          tone: targetStatus === 'ACTIVE' ? 'success' : 'warning',
+        });
+      } catch (err: unknown) {
+        pushToast({
+          title: 'Lifecycle Change Failed',
+          description: err instanceof Error ? err.message : 'Unable to update agent lifecycle.',
+          tone: 'error',
+        });
+      } finally {
+        setPendingStatusAction(null);
+      }
+      return;
+    }
+
     setAgentOperationalStatus(agent.id, targetStatus);
     if (selectedAgent?.id === agent.id) {
       setSelectedAgent((prev) =>
@@ -312,7 +402,9 @@ export const AgentIdentityPage: React.FC = () => {
             Register, verify and manage autonomous AI agent identities.
           </p>
           <div className="command-status-strip">
-            <StatusBadge variant="info">DEMO DATA / SIMULATED ENVIRONMENT</StatusBadge>
+            <StatusBadge variant={dataMode === 'api' ? 'success' : 'info'}>
+              {dataMode === 'api' ? 'LIVE BACKEND REGISTRY (ED25519)' : 'DEMO DATA / SIMULATED ENVIRONMENT'}
+            </StatusBadge>
           </div>
         </div>
 
@@ -321,11 +413,15 @@ export const AgentIdentityPage: React.FC = () => {
             type="button"
             className="btn btn-secondary"
             onClick={() => {
-              refreshDashboard();
-              pushToast({
-                title: 'Registry refreshed',
-                description: 'Updated simulated agent registry view.',
-                tone: 'info',
+              void refreshDashboard().then(() => {
+                pushToast({
+                  title: 'Registry refreshed',
+                  description:
+                    dataMode === 'api'
+                      ? 'Synced agent identities from FastAPI backend.'
+                      : 'Updated simulated agent registry view.',
+                  tone: 'info',
+                });
               });
             }}
             disabled={isRefreshing}
@@ -359,10 +455,12 @@ export const AgentIdentityPage: React.FC = () => {
         </div>
       </div>
 
-      <DemoBanner
-        tag="DEMO DATA / SIMULATED ENVIRONMENT"
-        message="Displayed agent identities, verification statuses, and tool bindings are centralized demonstration fixtures. No live external agents or cryptographic CAs are connected."
-      />
+      {dataMode === 'demo' && (
+        <DemoBanner
+          tag="DEMO DATA / SIMULATED ENVIRONMENT"
+          message="Displayed agent identities, verification statuses, and tool bindings are centralized demonstration fixtures. No live external agents or cryptographic CAs are connected."
+        />
+      )}
 
       {/* 4 Summary Cards */}
       <div className="kpi-4-grid">
@@ -591,13 +689,15 @@ export const AgentIdentityPage: React.FC = () => {
                   Last: {formatShortTime(agent.lastSeenAt)}
                 </span>
                 <div style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => openEditModal(agent)}
-                  >
-                    <Edit3 size={14} /> Edit
-                  </button>
+                  {(dataMode === 'demo' || canAdminister) && agent.status !== 'REVOKED' && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => openEditModal(agent)}
+                    >
+                      <Edit3 size={14} /> Edit
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
@@ -622,6 +722,7 @@ export const AgentIdentityPage: React.FC = () => {
         onRequestStatusChange={(agent, targetStatus) =>
           setPendingStatusAction({ agent, targetStatus })
         }
+        onRefreshRequested={refreshDashboard}
       />
 
       {/* Register / Edit Modal */}
@@ -632,37 +733,41 @@ export const AgentIdentityPage: React.FC = () => {
         onSave={handleSaveRegistration}
       />
 
-      {/* Activate / Deactivate / Suspend Confirmation */}
+      {/* Activate / Suspend / Revoke Confirmation */}
       <ConfirmDialog
         open={pendingStatusAction !== null}
         title={
           pendingStatusAction
-            ? `${pendingStatusAction.targetStatus === 'ACTIVE' ? 'Activate' : pendingStatusAction.targetStatus === 'SUSPENDED' ? 'Suspend' : 'Deactivate'} ${pendingStatusAction.agent.name}?`
+            ? `${pendingStatusAction.targetStatus === 'ACTIVE' ? 'Activate' : pendingStatusAction.targetStatus === 'SUSPENDED' ? 'Suspend' : pendingStatusAction.targetStatus === 'REVOKED' ? 'Permanently Revoke' : 'Deactivate'} ${pendingStatusAction.agent.name}?`
             : 'Confirm Status Change'
         }
         description={
-          pendingStatusAction?.targetStatus === 'SUSPENDED'
-            ? 'Suspending this demonstration agent marks it blocked for all simulated gateway evaluations until reactivated.'
-            : pendingStatusAction?.targetStatus === 'INACTIVE'
-              ? 'Deactivating this demonstration agent pauses its simulated session status.'
-              : 'Activating this demonstration agent restores its simulated ACTIVE operational status.'
+          pendingStatusAction?.targetStatus === 'REVOKED'
+            ? 'Revoking this agent identity is terminal in the backend control plane and permanently blocks future execution.'
+            : pendingStatusAction?.targetStatus === 'SUSPENDED'
+              ? 'Suspending this agent blocks all runtime gateway evaluations until reactivated by an administrator.'
+              : pendingStatusAction?.targetStatus === 'INACTIVE'
+                ? 'Deactivating this agent pauses its operational status.'
+                : 'Activating this verified agent permits deterministic policy evaluation.'
         }
         confirmLabel={
           pendingStatusAction?.targetStatus === 'ACTIVE'
             ? 'Activate Agent'
-            : pendingStatusAction?.targetStatus === 'SUSPENDED'
-              ? 'Suspend Agent'
-              : 'Deactivate Agent'
+            : pendingStatusAction?.targetStatus === 'REVOKED'
+              ? 'Revoke Permanently'
+              : pendingStatusAction?.targetStatus === 'SUSPENDED'
+                ? 'Suspend Agent'
+                : 'Deactivate Agent'
         }
         tone={
           pendingStatusAction?.targetStatus === 'ACTIVE'
             ? 'success'
-            : pendingStatusAction?.targetStatus === 'SUSPENDED'
+            : pendingStatusAction?.targetStatus === 'SUSPENDED' || pendingStatusAction?.targetStatus === 'REVOKED'
               ? 'danger'
               : 'primary'
         }
         onCancel={() => setPendingStatusAction(null)}
-        onConfirm={handleConfirmStatusChange}
+        onConfirm={() => void handleConfirmStatusChange()}
       />
     </div>
   );

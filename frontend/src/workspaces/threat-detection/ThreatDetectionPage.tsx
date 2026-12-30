@@ -46,6 +46,8 @@ const SEVERITY_ORDER: Record<SeverityLevel, number> = {
 
 export const ThreatDetectionPage: React.FC = () => {
   const {
+    dataMode,
+    threatSummary,
     threats,
     agents,
     policies,
@@ -301,11 +303,15 @@ export const ThreatDetectionPage: React.FC = () => {
         </div>
 
         <div className="workspace-actions">
-          <StatusBadge variant="warning">DEMO DATA / SIMULATED ENVIRONMENT</StatusBadge>
+          <StatusBadge variant={dataMode === 'api' ? 'success' : 'warning'}>
+            {dataMode === 'api'
+              ? `LIVE THREAT TELEMETRY · RULES=${threatSummary?.bySource?.DETERMINISTIC_RULES ?? 0} · LLM=${threatSummary?.bySource?.OLLAMA_CLASSIFIER ?? 0}`
+              : 'DEMO DATA / SIMULATED ENVIRONMENT'}
+          </StatusBadge>
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={refreshDashboard}
+            onClick={() => void refreshDashboard()}
             disabled={isRefreshing}
           >
             <RefreshCw size={15} className={isRefreshing ? 'spin' : undefined} />
@@ -314,10 +320,12 @@ export const ThreatDetectionPage: React.FC = () => {
         </div>
       </div>
 
-      <DemoBanner
-        tag="DEMONSTRATION RECORDS"
-        message="Detections, confidence scores, and charts below use centralized demonstration fixtures. Live detection streams will connect when the FastAPI Threat Inspection service is integrated."
-      />
+      {dataMode === 'demo' && (
+        <DemoBanner
+          tag="DEMONSTRATION RECORDS"
+          message="Detections, confidence scores, and charts below use centralized demonstration fixtures. Live detection streams connect when VITE_DATA_MODE=api."
+        />
+      )}
 
       {/* Threat Overview KPI Cards */}
       <div className="kpi-5-grid">

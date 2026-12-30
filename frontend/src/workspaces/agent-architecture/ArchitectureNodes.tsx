@@ -86,32 +86,33 @@ export const SecurityArchNode: React.FC<NodeProps<Node<SecurityArchNodeData>>> =
         style={{ background: 'var(--accent-primary)', width: 7, height: 7 }}
       />
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 6 }}>
         <span
           style={{
             display: 'inline-flex',
             alignItems: 'center',
             gap: 6,
             fontWeight: 700,
-            fontSize: '0.8rem',
+            fontSize: '0.9rem',
             lineHeight: 1.25,
+            minWidth: 0,
           }}
         >
           <Icon
-            size={14}
+            size={15}
             style={{
               color: data.isGateway ? 'var(--accent-primary)' : 'var(--text-secondary)',
               flexShrink: 0,
             }}
           />
-          {data.label}
+          <span style={{ overflowWrap: 'anywhere' }}>{data.label}</span>
         </span>
-        {data.stepBadge && (
+        {data.stepBadge ? (
           <span
             className="mono"
             style={{
-              fontSize: '0.65rem',
-              padding: '1px 6px',
+              fontSize: '0.67rem',
+              padding: '2px 6px',
               borderRadius: 999,
               background: 'var(--accent-primary-dim)',
               color: 'var(--accent-primary)',
@@ -121,16 +122,32 @@ export const SecurityArchNode: React.FC<NodeProps<Node<SecurityArchNodeData>>> =
           >
             {data.stepBadge}
           </span>
-        )}
+        ) : data.isGateway ? (
+          <span
+            className="mono"
+            style={{
+              fontSize: '0.64rem',
+              padding: '2px 6px',
+              borderRadius: 999,
+              background: 'var(--accent-primary-dim)',
+              color: 'var(--accent-primary)',
+              border: '1px solid var(--accent-primary-border)',
+              flexShrink: 0,
+              letterSpacing: '0.04em',
+            }}
+          >
+            PEP
+          </span>
+        ) : null}
       </div>
 
-      <div style={{ fontSize: '0.71rem', color: 'var(--text-secondary)', marginTop: 3 }}>
+      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 5, lineHeight: 1.35 }}>
         {data.role}
       </div>
 
       <div
         className="mono"
-        style={{ fontSize: '0.64rem', color: 'var(--accent-secondary)', marginTop: 4 }}
+        style={{ fontSize: '0.68rem', color: 'var(--accent-secondary)', marginTop: 5 }}
       >
         {data.layerLabel}
       </div>
@@ -153,34 +170,20 @@ export const SecurityArchNode: React.FC<NodeProps<Node<SecurityArchNodeData>>> =
 
 export const LayerBandNode: React.FC<NodeProps<Node<LayerGroupNodeData>>> = ({ data }) => {
   return (
-    <div
-      style={{
-        width: '100%',
-        height: '100%',
-        borderRadius: 12,
-        border: `1px dashed ${
-          data.highlighted ? 'var(--accent-primary)' : 'var(--border-strong)'
-        }`,
-        background: data.highlighted
-          ? 'rgba(50, 217, 202, 0.05)'
-          : 'rgba(19, 25, 36, 0.35)',
-        padding: '10px 12px',
-        pointerEvents: 'none',
-      }}
-    >
+    <div className={`arch-layer-band ${data.highlighted ? 'highlighted' : ''}`}>
       <div
         className="mono"
         style={{
-          fontSize: '0.69rem',
+          fontSize: '0.77rem',
           fontWeight: 700,
           letterSpacing: '0.04em',
           textTransform: 'uppercase',
-          color: data.highlighted ? 'var(--accent-primary)' : 'var(--text-secondary)',
+          color: data.highlighted ? 'var(--accent-primary)' : 'var(--text-primary)',
         }}
       >
         {data.label}
       </div>
-      <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: 1 }}>
+      <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: 2 }}>
         {data.subtitle}
       </div>
     </div>

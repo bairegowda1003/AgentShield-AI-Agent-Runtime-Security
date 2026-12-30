@@ -287,6 +287,7 @@ const DependencyGraphInner: React.FC<IntegrationDependencyGraphProps> = ({
       <div className="card-body">
         <div className="reactflow-wrapper" style={{ height: 'clamp(360px, 50vh, 455px)' }}>
           <ReactFlow
+            colorMode={theme}
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}

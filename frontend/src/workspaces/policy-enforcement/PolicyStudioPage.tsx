@@ -15,7 +15,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAppState } from '@/contexts/AppStateContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { policiesApi } from '@/services/api/policiesApi';
+import { mapBackendDecisionToUi, mapBackendPolicy } from '@/services/api/mappers';
 import type { DecisionType, PolicyCategory, SecurityPolicy } from '@/types/domain';
 import { formatShortTime, formatUtcTimestamp } from '@/utils/hash';
 import { DemoBanner } from '@/components/feedback/DemoBanner';
@@ -30,10 +33,12 @@ import { PolicyTestingPlayground } from './PolicyTestingPlayground';
 
 export const PolicyStudioPage: React.FC = () => {
   const {
+    dataMode,
     agents,
     events,
     policies,
     policyHistory,
+    policyDecisions,
     isRefreshing,
     refreshDashboard,
     addPolicy,
@@ -42,6 +47,7 @@ export const PolicyStudioPage: React.FC = () => {
     deletePolicy,
     duplicatePolicy,
   } = useAppState();
+  const { canAdminister } = useAuth();
   const { pushToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<'registry' | 'history'>('registry');
@@ -114,8 +120,88 @@ export const PolicyStudioPage: React.FC = () => {
     setEditorOpen(true);
   };
 
-  const handleSavePolicy = (values: PolicyFormValues) => {
+  const handleSavePolicy = async (values: PolicyFormValues) => {
     const now = new Date().toISOString();
+
+    if (dataMode === 'api') {
+      const effectMap = {
+        ALLOW: 'ALLOW',
+        BLOCK: 'DENY',
+        REVIEW: 'REQUIRE_APPROVAL',
+      } as const;
+      const agentTokens = values.targetAgents
+        .split(/[\s,|]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const toolTokens = values.toolPattern
+        .split(/[\s,|]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const policyDefinition = {
+        schemaVersion: '1.0' as const,
+        rules: [
+          {
+            ruleId: `rule-${values.decision.toLowerCase()}-primary`,
+            effect: effectMap[values.decision],
+            description: values.rationale.slice(0, 290),
+            agents: agentTokens.length > 0 ? agentTokens : ['alpha-agent'],
+            tools: toolTokens.length > 0 ? toolTokens : ['doc_lookup'],
+            actions: [values.actionToken || 'READ'],
+            resources: [values.resourcePath.trim() || 'docs/public/'],
+            scopes: [values.scopeToken.trim().toLowerCase() || 'read:docs'],
+          },
+        ],
+      };
+
+      if (editingPolicy) {
+        const updated = await policiesApi.updatePolicy(editingPolicy.id, {
+          name: values.name,
+          description: values.description,
+          priority: values.priority,
+          policyDefinition,
+        });
+        if (values.enabled && updated.status !== 'ACTIVE') {
+          await policiesApi.activatePolicy(updated.id);
+        } else if (!values.enabled && updated.status === 'ACTIVE') {
+          await policiesApi.deactivatePolicy(updated.id);
+        }
+        await refreshDashboard();
+        if (selectedPolicy?.id === updated.id) {
+          setSelectedPolicy(mapBackendPolicy(updated));
+        }
+        pushToast({
+          title: 'Policy updated in control plane',
+          description: `${updated.name} (v${updated.version + (values.enabled !== editingPolicy.enabled ? 0 : 0)}) saved.`,
+          tone: 'success',
+        });
+      } else {
+        const slugBase = values.name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 32);
+        const policyKey = `${slugBase || 'policy'}-${Date.now().toString(36).slice(-4)}`;
+        const created = await policiesApi.createPolicy({
+          policyKey,
+          name: values.name,
+          description: values.description,
+          priority: values.priority,
+          policyDefinition,
+        });
+        if (values.enabled) {
+          await policiesApi.activatePolicy(created.id);
+        }
+        await refreshDashboard();
+        pushToast({
+          title: 'Policy created',
+          description: `${created.name} (${created.policyKey}) saved to backend.`,
+          tone: 'success',
+        });
+      }
+      setEditorOpen(false);
+      return;
+    }
+
     if (editingPolicy) {
       const next: SecurityPolicy = {
         ...editingPolicy,
@@ -142,7 +228,7 @@ export const PolicyStudioPage: React.FC = () => {
         ...values,
         version: 1,
         updatedAt: now,
-        author: 'Baire Gowda',
+        author: 'Demo Operator',
         isDemo: true,
       };
       addPolicy(created);
@@ -166,7 +252,30 @@ export const PolicyStudioPage: React.FC = () => {
     }
   };
 
-  const handleToggleEnabled = (policy: SecurityPolicy) => {
+  const handleToggleEnabled = async (policy: SecurityPolicy) => {
+    if (dataMode === 'api') {
+      try {
+        const updated = policy.enabled
+          ? await policiesApi.deactivatePolicy(policy.id)
+          : await policiesApi.activatePolicy(policy.id);
+        const mapped = mapBackendPolicy(updated);
+        if (selectedPolicy?.id === policy.id) setSelectedPolicy(mapped);
+        await refreshDashboard();
+        pushToast({
+          title: updated.status === 'ACTIVE' ? 'Policy activated' : 'Policy deactivated',
+          description: `${updated.name} status is now ${updated.status}.`,
+          tone: 'info',
+        });
+      } catch (err: unknown) {
+        pushToast({
+          title: 'Policy Status Update Failed',
+          description: err instanceof Error ? err.message : 'Unable to toggle policy.',
+          tone: 'error',
+        });
+      }
+      return;
+    }
+
     togglePolicyEnabled(policy.id);
     if (selectedPolicy?.id === policy.id) {
       setSelectedPolicy((prev) => (prev ? { ...prev, enabled: !prev.enabled } : null));
@@ -266,7 +375,8 @@ export const PolicyStudioPage: React.FC = () => {
             aria-checked={row.enabled}
             aria-label={`Toggle ${row.name}`}
             className="switch-btn"
-            onClick={() => handleToggleEnabled(row)}
+            disabled={dataMode === 'api' && !canAdminister}
+            onClick={() => void handleToggleEnabled(row)}
           >
             <span className="switch-thumb" />
           </button>
@@ -299,34 +409,40 @@ export const PolicyStudioPage: React.FC = () => {
           >
             Details
           </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label={`Edit ${row.name}`}
-            title="Edit policy"
-            onClick={() => openEditModal(row)}
-          >
-            <Edit3 size={14} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label={`Duplicate ${row.name}`}
-            title="Duplicate policy"
-            onClick={() => handleDuplicate(row)}
-          >
-            <Copy size={14} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label={`Delete ${row.name}`}
-            title="Delete policy"
-            onClick={() => setDeleteTarget(row)}
-            style={{ color: 'var(--status-critical)' }}
-          >
-            <Trash2 size={14} />
-          </button>
+          {(dataMode === 'demo' || canAdminister) && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-label={`Edit ${row.name}`}
+              title="Edit policy"
+              onClick={() => openEditModal(row)}
+            >
+              <Edit3 size={14} />
+            </button>
+          )}
+          {dataMode === 'demo' && (
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label={`Duplicate ${row.name}`}
+                title="Duplicate policy"
+                onClick={() => handleDuplicate(row)}
+              >
+                <Copy size={14} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label={`Delete ${row.name}`}
+                title="Delete policy"
+                onClick={() => setDeleteTarget(row)}
+                style={{ color: 'var(--status-critical)' }}
+              >
+                <Trash2 size={14} />
+              </button>
+            </>
+          )}
         </div>
       ),
     },
@@ -342,7 +458,9 @@ export const PolicyStudioPage: React.FC = () => {
             Configure, prioritize, inspect, and test runtime authorization policies across autonomous AI agents.
           </p>
           <div className="command-status-strip">
-            <StatusBadge variant="info">DEMO DATA / SIMULATED ENVIRONMENT</StatusBadge>
+            <StatusBadge variant={dataMode === 'api' ? 'success' : 'info'}>
+              {dataMode === 'api' ? 'LIVE DETERMINISTIC POLICY ENGINE' : 'DEMO DATA / SIMULATED ENVIRONMENT'}
+            </StatusBadge>
           </div>
         </div>
 
@@ -351,11 +469,15 @@ export const PolicyStudioPage: React.FC = () => {
             type="button"
             className="btn btn-secondary"
             onClick={() => {
-              refreshDashboard();
-              pushToast({
-                title: 'Policy registry refreshed',
-                description: 'Updated demonstration policy view.',
-                tone: 'info',
+              void refreshDashboard().then(() => {
+                pushToast({
+                  title: 'Policy registry refreshed',
+                  description:
+                    dataMode === 'api'
+                      ? 'Synced policies and decision audit logs from FastAPI.'
+                      : 'Updated demonstration policy view.',
+                  tone: 'info',
+                });
               });
             }}
             disabled={isRefreshing}
@@ -377,20 +499,24 @@ export const PolicyStudioPage: React.FC = () => {
               onClick={() => setActiveTab('history')}
             >
               <History size={13} style={{ marginRight: 4, verticalAlign: 'text-bottom' }} />
-              History ({policyHistory.length})
+              {dataMode === 'api' ? `Decisions (${policyDecisions.length})` : `History (${policyHistory.length})`}
             </button>
           </div>
 
-          <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-            <Plus size={16} /> Create Policy
-          </button>
+          {(dataMode === 'demo' || canAdminister) && (
+            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+              <Plus size={16} /> Create Policy
+            </button>
+          )}
         </div>
       </div>
 
-      <DemoBanner
-        tag="DEMO DATA / SIMULATED ENVIRONMENT"
-        message="Policies and evaluation traces below run against centralized frontend fixtures. Live runtime policy enforcement will execute in the upcoming FastAPI gateway."
-      />
+      {dataMode === 'demo' && (
+        <DemoBanner
+          tag="DEMO DATA / SIMULATED ENVIRONMENT"
+          message="Policies and evaluation traces below run against centralized frontend fixtures. Live runtime policy enforcement executes via FastAPI."
+        />
+      )}
 
       {/* 1. Policy Overview (5 KPI Cards) */}
       <div className="kpi-5-grid">
@@ -565,53 +691,96 @@ export const PolicyStudioPage: React.FC = () => {
             </>
           ) : (
             <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {policyHistory.map((h) => (
-                <div
-                  key={h.id}
-                  style={{
-                    padding: '11px 13px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--bg-surface-secondary)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: '0.86rem' }}>
-                      <span className="mono" style={{ color: 'var(--accent-primary)', marginRight: 6 }}>
-                        {h.policyId}
+              {dataMode === 'api' ? (
+                policyDecisions.length === 0 ? (
+                  <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                    No backend policy evaluation decisions recorded yet.
+                  </div>
+                ) : (
+                  policyDecisions.map((dec) => (
+                    <div
+                      key={dec.id}
+                      style={{
+                        padding: '11px 13px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-surface-secondary)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: '0.85rem' }}>
+                          <span className="mono" style={{ color: 'var(--accent-primary)', marginRight: 6 }}>
+                            {dec.decisionId}
+                          </span>
+                          {dec.requestedAction} · {dec.requestedResource}
+                        </strong>
+                        <DecisionBadge decision={mapBackendDecisionToUi(dec.decision)} />
+                      </div>
+                      <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                        {dec.reasonCode}: {dec.reason}
+                      </p>
+                      <div className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                        Agent: {dec.agentId} · Tool: {dec.toolId} · {formatUtcTimestamp(dec.evaluatedAt)}
+                      </div>
+                    </div>
+                  ))
+                )
+              ) : (
+                policyHistory.map((h) => (
+                  <div
+                    key={h.id}
+                    style={{
+                      padding: '11px 13px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-surface-secondary)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: '0.86rem' }}>
+                        <span className="mono" style={{ color: 'var(--accent-primary)', marginRight: 6 }}>
+                          {h.policyId}
+                        </span>
+                        {h.policyName}
+                      </strong>
+                      <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        {formatUtcTimestamp(h.timestamp)}
                       </span>
-                      {h.policyName}
-                    </strong>
-                    <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                      {formatUtcTimestamp(h.timestamp)}
-                    </span>
+                    </div>
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 3 }}>
+                      {h.changeSummary}
+                    </p>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                      Author: {h.changedBy}
+                    </div>
                   </div>
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 3 }}>
-                    {h.changeSummary}
-                  </p>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 4 }}>
-                    Author: {h.changedBy}
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           )}
         </div>
 
         {/* Right: Policy Testing Playground */}
-        <PolicyTestingPlayground agents={agents} policies={policies} />
+        <PolicyTestingPlayground
+          agents={agents}
+          policies={policies}
+          onEvaluated={refreshDashboard}
+        />
       </div>
 
       {/* 5. Policy Details Drawer */}
       <PolicyDetailDrawer
         policy={selectedPolicy}
+        agents={agents}
+        backendDecisions={policyDecisions}
         events={events}
         policyHistory={policyHistory}
         onClose={() => setSelectedPolicy(null)}
         onEdit={(pol) => openEditModal(pol)}
         onDuplicate={handleDuplicate}
-        onToggleEnabled={handleToggleEnabled}
+        onToggleEnabled={(pol) => void handleToggleEnabled(pol)}
         onRequestDelete={(pol) => setDeleteTarget(pol)}
+        onRefreshRequested={refreshDashboard}
       />
 
       {/* 3. Create / Edit Policy Modal */}

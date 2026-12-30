@@ -16,6 +16,7 @@ import {
 } from 'recharts';
 import { Activity, BarChart3, PieChart as PieIcon } from 'lucide-react';
 import type { ThreatDetection } from '@/types/domain';
+import { useAuth } from '@/contexts/AuthContext';
 import { StatusBadge } from '@/components/badges/StatusBadge';
 import {
   DEMO_THREAT_ACTIVITY_SERIES,
@@ -49,6 +50,23 @@ const TOOLTIP_STYLE: React.CSSProperties = {
 };
 
 export const ThreatAnalysisCharts: React.FC<ThreatAnalysisChartsProps> = ({ threats }) => {
+  const { dataMode } = useAuth();
+
+  const activitySeries = useMemo(() => {
+    if (dataMode === 'demo') return DEMO_THREAT_ACTIVITY_SERIES;
+    const buckets = new Map<string, { window: string; critical: number; high: number; mediumLow: number }>();
+    for (const t of [...threats].reverse()) {
+      const dt = new Date(t.timestamp);
+      const win = `${String(dt.getHours()).padStart(2, '0')}:00`;
+      const row = buckets.get(win) ?? { window: win, critical: 0, high: 0, mediumLow: 0 };
+      if (t.severity === 'CRITICAL') row.critical += 1;
+      else if (t.severity === 'HIGH') row.high += 1;
+      else row.mediumLow += 1;
+      buckets.set(win, row);
+    }
+    return Array.from(buckets.values());
+  }, [dataMode, threats]);
+
   const categoryData = useMemo(
     () =>
       THREAT_CATEGORIES.map((cat) => ({
@@ -107,13 +125,19 @@ export const ThreatAnalysisCharts: React.FC<ThreatAnalysisChartsProps> = ({ thre
                 <Activity size={16} style={{ color: 'var(--accent-primary)' }} />
                 Threat Activity Over Time
               </div>
-              <div className="card-subtitle">Simulated 24-hour detection volume by severity band</div>
+              <div className="card-subtitle">
+                {dataMode === 'api'
+                  ? 'Live persisted detections grouped by hour & severity'
+                  : 'Simulated 24-hour detection volume by severity band'}
+              </div>
             </div>
-            <StatusBadge variant="info">DEMO TELEMETRY</StatusBadge>
+            <StatusBadge variant={dataMode === 'api' ? 'cyan' : 'info'}>
+              {dataMode === 'api' ? 'LIVE TELEMETRY' : 'DEMO TELEMETRY'}
+            </StatusBadge>
           </div>
           <div className="card-body" style={{ height: 250 }}>
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={DEMO_THREAT_ACTIVITY_SERIES} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+              <AreaChart data={activitySeries} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
                 <defs>
                   <linearGradient id="threatCritGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#f45d73" stopOpacity={0.32} />

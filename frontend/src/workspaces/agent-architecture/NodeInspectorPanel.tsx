@@ -37,7 +37,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   const resolved = componentDetail ?? gatewayFallback ?? ARCHITECTURE_NODE_DETAILS[3];
 
   return (
-    <aside className="card" aria-label="Architecture Node Inspector">
+    <aside className="card arch-inspector-panel" aria-label="Architecture Node Inspector">
       <div className="card-header">
         <div className="card-title-wrap">
           <div className="card-title">
@@ -50,24 +50,24 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
 
       {dynamicAgent ? (
         <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '1.02rem' }}>{dynamicAgent.name}</div>
-            <div className="mono" style={{ fontSize: '0.77rem', color: 'var(--text-muted)' }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 700, fontSize: '1.02rem', overflowWrap: 'anywhere' }}>{dynamicAgent.name}</div>
+            <div className="mono" style={{ fontSize: '0.77rem', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
               {dynamicAgent.id} · {dynamicAgent.model}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div className="arch-inspector-badges">
             <StatusBadge variant="cyan">Agent Layer</StatusBadge>
             <StatusBadge variant={dynamicAgent.identityVerified ? 'success' : 'critical'}>
               {dynamicAgent.identityVerified ? 'VERIFIED (DEMO)' : 'UNVERIFIED'}
             </StatusBadge>
           </div>
-          <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{dynamicAgent.purpose}</p>
+          <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>{dynamicAgent.purpose}</p>
           <div>
             <div className="form-label" style={{ marginBottom: 6 }}>
               Bound Tools ({dynamicAgent.assignedTools.length})
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            <div className="arch-inspector-badges">
               {dynamicAgent.assignedTools.map((tool) => (
                 <span key={tool} className="badge badge-neutral mono">
                   {tool}
@@ -78,46 +78,48 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
         </div>
       ) : dynamicTool ? (
         <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div>
-            <div className="mono" style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--accent-primary)' }}>
+          <div style={{ minWidth: 0 }}>
+            <div className="mono" style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--accent-primary)', overflowWrap: 'anywhere' }}>
               {dynamicTool}
             </div>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
               Sandboxed External Tool Connector
             </div>
           </div>
-          <StatusBadge variant="info">Tool &amp; Infrastructure Layer</StatusBadge>
-          <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+          <div className="arch-inspector-badges">
+            <StatusBadge variant="info">Tool &amp; Infrastructure Layer</StatusBadge>
+          </div>
+          <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
             Downstream capability exposed strictly through AgentShield Gateway policy mediation.
           </p>
         </div>
       ) : (
         <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '1.02rem' }}>{resolved.label}</div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 700, fontSize: '1.02rem', overflowWrap: 'anywhere' }}>{resolved.label}</div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2, overflowWrap: 'anywhere' }}>
               {resolved.shortRole}
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div className="arch-inspector-badges">
             <StatusBadge variant="cyan">
-              <Layers size={11} style={{ marginRight: 4 }} />
-              {resolved.layerLabel}
+              <Layers size={11} style={{ flexShrink: 0 }} />
+              <span>{resolved.layerLabel}</span>
             </StatusBadge>
             <StatusBadge variant={resolved.demoStatusVariant}>{resolved.demoStatus}</StatusBadge>
           </div>
 
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div className="form-label" style={{ marginBottom: 4 }}>
               Purpose
             </div>
-            <p style={{ fontSize: '0.83rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            <p style={{ fontSize: '0.83rem', color: 'var(--text-secondary)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>
               {resolved.purpose}
             </p>
           </div>
 
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div className="form-label" style={{ marginBottom: 5 }}>
               Responsibilities
             </div>
@@ -132,7 +134,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               }}
             >
               {resolved.responsibilities.map((item) => (
-                <li key={item}>{item}</li>
+                <li key={item} style={{ overflowWrap: 'anywhere' }}>{item}</li>
               ))}
             </ul>
           </div>
@@ -154,19 +156,19 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               <span className="kv-label">Security Role</span>
               <span
                 className="kv-value"
-                style={{ fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'flex-start', gap: 6 }}
               >
-                <ShieldCheck size={13} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />
-                {resolved.securityRole}
+                <ShieldCheck size={14} style={{ color: 'var(--accent-primary)', flexShrink: 0, marginTop: 2 }} />
+                <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{resolved.securityRole}</span>
               </span>
             </div>
           </div>
 
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div className="form-label" style={{ marginBottom: 6 }}>
               Related Technologies
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            <div className="arch-inspector-badges">
               {resolved.technologies.map((tech) => (
                 <span key={tech} className="badge badge-neutral">
                   {tech}

@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { FileCheck2, X } from 'lucide-react';
 import type { SecurityPolicy } from '@/types/domain';
+import { useAuth } from '@/contexts/AuthContext';
 import { COMMON_TOOL_PATTERNS, POLICY_CATEGORY_LABELS } from './policyConstants';
 
 const policySchema = z.object({
@@ -23,6 +24,9 @@ const policySchema = z.object({
   decision: z.enum(['ALLOW', 'BLOCK', 'REVIEW']),
   rationale: z.string().min(8, 'Provide security rationale (min 8 chars)'),
   enabled: z.boolean(),
+  actionToken: z.enum(['READ', 'SEARCH', 'QUERY', 'EXPORT', 'SEND', 'WRITE', 'EXECUTE', 'DELETE']).default('READ'),
+  resourcePath: z.string().min(1, 'Specify canonical resource path').default('docs/public/'),
+  scopeToken: z.string().min(2, 'Specify permission scope').default('read:docs'),
 });
 
 export type PolicyFormValues = z.infer<typeof policySchema>;
@@ -31,7 +35,7 @@ interface PolicyEditorModalProps {
   open: boolean;
   editingPolicy: SecurityPolicy | null;
   onClose: () => void;
-  onSave: (values: PolicyFormValues) => void;
+  onSave: (values: PolicyFormValues) => Promise<void> | void;
 }
 
 export const PolicyEditorModal: React.FC<PolicyEditorModalProps> = ({
@@ -40,6 +44,10 @@ export const PolicyEditorModal: React.FC<PolicyEditorModalProps> = ({
   onClose,
   onSave,
 }) => {
+  const { dataMode } = useAuth();
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
   const {
     register,
     handleSubmit,
@@ -54,17 +62,21 @@ export const PolicyEditorModal: React.FC<PolicyEditorModalProps> = ({
       description: '',
       category: 'TOOL_ACCESS',
       priority: 25,
-      targetAgents: '*',
-      toolPattern: 'web_search',
-      conditionExpression: "agent.identityVerified == true && sensitivity == 'public'",
-      decision: 'REVIEW',
+      targetAgents: 'alpha-agent',
+      toolPattern: 'doc_lookup',
+      conditionExpression: 'READ on [docs/public/]',
+      decision: 'ALLOW',
       rationale: '',
       enabled: true,
+      actionToken: 'READ',
+      resourcePath: 'docs/public/',
+      scopeToken: 'read:docs',
     },
   });
 
   useEffect(() => {
     if (!open) return;
+    setSubmitError(null);
     if (editingPolicy) {
       reset({
         name: editingPolicy.name,
@@ -77,6 +89,9 @@ export const PolicyEditorModal: React.FC<PolicyEditorModalProps> = ({
         decision: editingPolicy.decision,
         rationale: editingPolicy.rationale,
         enabled: editingPolicy.enabled,
+        actionToken: 'READ',
+        resourcePath: 'docs/public/',
+        scopeToken: 'read:docs',
       });
     } else {
       reset({
@@ -84,12 +99,15 @@ export const PolicyEditorModal: React.FC<PolicyEditorModalProps> = ({
         description: '',
         category: 'TOOL_ACCESS',
         priority: 25,
-        targetAgents: '*',
-        toolPattern: 'web_search',
-        conditionExpression: "agent.identityVerified == true && sensitivity == 'public'",
-        decision: 'REVIEW',
+        targetAgents: 'alpha-agent',
+        toolPattern: 'doc_lookup',
+        conditionExpression: 'READ on [docs/public/]',
+        decision: 'ALLOW',
         rationale: '',
         enabled: true,
+        actionToken: 'READ',
+        resourcePath: 'docs/public/',
+        scopeToken: 'read:docs',
       });
     }
   }, [open, editingPolicy, reset]);
@@ -141,7 +159,9 @@ export const PolicyEditorModal: React.FC<PolicyEditorModalProps> = ({
                 {editingPolicy ? `Edit ${editingPolicy.id} · ${editingPolicy.name}` : 'Create Authorization Policy'}
               </h2>
               <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                Validates and saves demonstration policy rules into session state.
+                {dataMode === 'api'
+                  ? 'Persists versioned deterministic rule definitions in FastAPI policy engine (wildcard * disallowed).'
+                  : 'Validates and saves demonstration policy rules into session state.'}
               </p>
             </div>
           </div>
@@ -156,10 +176,34 @@ export const PolicyEditorModal: React.FC<PolicyEditorModalProps> = ({
         </div>
 
         <form
-          onSubmit={handleSubmit(onSave)}
+          onSubmit={handleSubmit(async (vals) => {
+            setSubmitError(null);
+            setSubmitting(true);
+            try {
+              await onSave(vals);
+            } catch (err: unknown) {
+              setSubmitError(err instanceof Error ? err.message : 'Unable to save security policy.');
+            } finally {
+              setSubmitting(false);
+            }
+          })}
           style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}
         >
           <div className="panel-body form-grid">
+            {submitError && (
+              <div
+                role="alert"
+                style={{
+                  padding: '9px 11px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--status-critical-bg)',
+                  border: '1px solid var(--status-critical-border)',
+                  fontSize: '0.79rem',
+                }}
+              >
+                {submitError}
+              </div>
+            )}
             <div className="form-row-2">
               <div className="form-field">
                 <label className="form-label" htmlFor="pol-name">Policy Name *</label>
@@ -290,6 +334,27 @@ export const PolicyEditorModal: React.FC<PolicyEditorModalProps> = ({
               </div>
             </div>
 
+            {dataMode === 'api' && (
+              <div className="form-row-3">
+                <div className="form-field">
+                  <label className="form-label" htmlFor="pol-action">Action *</label>
+                  <select id="pol-action" className="select" style={{ width: '100%' }} {...register('actionToken')}>
+                    {(['READ', 'SEARCH', 'QUERY', 'EXPORT', 'SEND', 'WRITE', 'EXECUTE', 'DELETE'] as const).map((a) => (
+                      <option key={a} value={a}>{a}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label className="form-label" htmlFor="pol-resource">Canonical Resource *</label>
+                  <input id="pol-resource" className="input mono" {...register('resourcePath')} placeholder="docs/public/" />
+                </div>
+                <div className="form-field">
+                  <label className="form-label" htmlFor="pol-scope">Scope *</label>
+                  <input id="pol-scope" className="input mono" {...register('scopeToken')} placeholder="read:docs" />
+                </div>
+              </div>
+            )}
+
             <div className="form-field">
               <label className="form-label" htmlFor="pol-cond">Conditions Expression *</label>
               <input
@@ -316,11 +381,11 @@ export const PolicyEditorModal: React.FC<PolicyEditorModalProps> = ({
           </div>
 
           <div className="panel-footer">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={submitting}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary">
-              {editingPolicy ? 'Save Policy Changes' : 'Create Policy'}
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting ? 'Saving...' : editingPolicy ? 'Save Policy Changes' : 'Create Policy'}
             </button>
           </div>
         </form>

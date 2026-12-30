@@ -46,11 +46,21 @@ import {
 import { DataTable, type DataColumn } from '@/components/tables/DataTable';
 import { SlideDrawer } from '@/components/drawers/SlideDrawer';
 import { SecurityTopology } from '@/workspaces/command-center/SecurityTopology';
+import { RuntimeGatewayConsole } from '@/workspaces/command-center/RuntimeGatewayConsole';
+import { EmptyState } from '@/components/feedback/StateViews';
 
 export const CommandCenterPage: React.FC = () => {
   const navigate = useNavigate();
   const { pushToast } = useToast();
   const {
+    dataMode,
+    backendConnected,
+    systemHealth,
+    databaseHealth,
+    runtimeMetrics,
+    registeredTools,
+    gatewayEvents,
+    auditVerify,
     lastRefreshedAt,
     isRefreshing,
     refreshDashboard,
@@ -77,8 +87,36 @@ export const CommandCenterPage: React.FC = () => {
     const registeredAgents = agents.length;
     const activeAgents = agents.filter((a) => a.status === 'ACTIVE').length;
     const verifiedAgents = agents.filter((a) => a.identityVerified).length;
+    if (dataMode === 'api') {
+      const toolRequests = runtimeMetrics?.totalRequests ?? 0;
+      const allowedActions = runtimeMetrics?.allowedCount ?? 0;
+      const blockedActions = runtimeMetrics?.blockedCount ?? 0;
+      const requireApproval = runtimeMetrics?.requireApprovalCount ?? 0;
+      const activeThreats = threats.length;
+      const pendingApprovals = runtimeMetrics?.pendingApprovalsCount ?? approvals.filter((a) => a.status === 'PENDING').length;
+      const auditPenalty = auditVerify && !auditVerify.valid ? 25 : 0;
+      const dbPenalty = databaseHealth?.status === 'ok' ? 0 : 20;
+      const postureScore = Math.max(
+        35,
+        Math.round(95 - Math.min(20, activeThreats * 2) - auditPenalty - dbPenalty)
+      );
+      return {
+        registeredAgents,
+        activeAgents,
+        verifiedAgents,
+        toolRequests,
+        allowedActions,
+        blockedActions,
+        requireApproval,
+        activeThreats,
+        pendingApprovals,
+        postureScore,
+      };
+    }
+
     const toolRequests = agents.reduce((acc, a) => acc + a.requestsToday, 0);
     const blockedActions = agents.reduce((acc, a) => acc + a.blockedToday, 0);
+    const allowedActions = Math.max(0, toolRequests - blockedActions);
     const activeThreats = threats.filter(
       (t) => t.status === 'OPEN' || t.status === 'INVESTIGATING'
     ).length;
@@ -94,19 +132,41 @@ export const CommandCenterPage: React.FC = () => {
       activeAgents,
       verifiedAgents,
       toolRequests,
+      allowedActions,
       blockedActions,
+      requireApproval: approvals.filter((a) => a.status === 'PENDING').length,
       activeThreats,
       pendingApprovals,
       postureScore,
     };
-  }, [agents, threats, approvals, tamperSimulated]);
+  }, [dataMode, runtimeMetrics, databaseHealth, auditVerify, agents, threats, approvals, tamperSimulated]);
 
-  const activityData =
-    chartWindow === '24H'
-      ? DEMO_ACTIVITY_24H
-      : chartWindow === '7D'
-        ? DEMO_ACTIVITY_7D
-        : DEMO_ACTIVITY_30D;
+  const activityData = useMemo(() => {
+    if (dataMode === 'demo') {
+      return chartWindow === '24H'
+        ? DEMO_ACTIVITY_24H
+        : chartWindow === '7D'
+          ? DEMO_ACTIVITY_7D
+          : DEMO_ACTIVITY_30D;
+    }
+
+    if (gatewayEvents.length === 0) return [];
+    const buckets = new Map<string, { label: string; allowed: number; blocked: number; review: number; incidents: number }>();
+    for (const ev of [...gatewayEvents].reverse()) {
+      const dt = new Date(ev.createdAt);
+      const label =
+        chartWindow === '24H'
+          ? `${String(dt.getHours()).padStart(2, '0')}:00`
+          : dt.toISOString().slice(5, 10);
+      const existing = buckets.get(label) ?? { label, allowed: 0, blocked: 0, review: 0, incidents: 0 };
+      if (ev.outcome === 'ALLOWED') existing.allowed += 1;
+      else if (ev.outcome === 'REQUIRE_APPROVAL') existing.review += 1;
+      else existing.blocked += 1;
+      if (ev.threatDetected) existing.incidents += 1;
+      buckets.set(label, existing);
+    }
+    return Array.from(buckets.values());
+  }, [dataMode, chartWindow, gatewayEvents]);
 
   const threatSeverityCounts = useMemo(
     () => ({
@@ -262,11 +322,26 @@ export const CommandCenterPage: React.FC = () => {
             <span className="status-pill">
               <span
                 className="status-dot status-dot-live"
-                style={{ backgroundColor: 'var(--status-warning)' }}
+                style={{
+                  backgroundColor:
+                    dataMode === 'api'
+                      ? backendConnected
+                        ? 'var(--status-success)'
+                        : 'var(--status-critical)'
+                      : 'var(--status-warning)',
+                }}
               />
-              Environment: DEVELOPMENT
+              Environment: {(systemHealth?.environment || 'development').toUpperCase()}
             </span>
-            <StatusBadge variant="info">DEMO DATA / SIMULATED ENVIRONMENT</StatusBadge>
+            {dataMode === 'api' ? (
+              <StatusBadge variant={backendConnected ? 'success' : 'critical'}>
+                {backendConnected
+                  ? `LIVE BACKEND · DB ${databaseHealth?.databaseTarget || 'SQLite'}`
+                  : 'BACKEND OFFLINE'}
+              </StatusBadge>
+            ) : (
+              <StatusBadge variant="info">DEMO DATA / SIMULATED ENVIRONMENT</StatusBadge>
+            )}
             <span className="mono" style={{ fontSize: '0.75rem' }}>
               Last updated: {formatShortTime(lastRefreshedAt)}
             </span>
@@ -278,11 +353,15 @@ export const CommandCenterPage: React.FC = () => {
             type="button"
             className="btn btn-secondary"
             onClick={() => {
-              refreshDashboard();
-              pushToast({
-                title: 'Demo telemetry refreshed',
-                description: 'Updated simulated dashboard timestamp.',
-                tone: 'info',
+              void refreshDashboard().then(() => {
+                pushToast({
+                  title: dataMode === 'api' ? 'Backend telemetry synced' : 'Demo telemetry refreshed',
+                  description:
+                    dataMode === 'api'
+                      ? 'Updated live metrics, gateway events, threats, and audit chain status.'
+                      : 'Updated simulated dashboard timestamp.',
+                  tone: 'info',
+                });
               });
             }}
             disabled={isRefreshing}
@@ -290,22 +369,26 @@ export const CommandCenterPage: React.FC = () => {
             <RefreshCw size={15} className={isRefreshing ? 'status-dot-live' : undefined} />
             Refresh
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => void runDemoAssessment()}
-            disabled={assessmentRunning}
-          >
-            <Play size={15} />
-            {assessmentRunning ? 'Running Demo...' : 'Run Security Assessment'}
-          </button>
+          {dataMode === 'demo' && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void runDemoAssessment()}
+              disabled={assessmentRunning}
+            >
+              <Play size={15} />
+              {assessmentRunning ? 'Running Demo...' : 'Run Security Assessment'}
+            </button>
+          )}
         </div>
       </div>
 
-      <DemoBanner
-        tag="DEMO DATA / SIMULATED ENVIRONMENT"
-        message="All metrics, posture statuses, activity charts, threats, and events displayed here are centralized demonstration fixtures. Live enforcement requires future FastAPI + PostgreSQL integration."
-      />
+      {dataMode === 'demo' && (
+        <DemoBanner
+          tag="DEMO DATA / SIMULATED ENVIRONMENT"
+          message="All metrics, posture statuses, activity charts, threats, and events displayed here are centralized demonstration fixtures. Live enforcement requires FastAPI integration."
+        />
+      )}
 
       {assessmentRunning && assessmentStep !== null && (
         <div className="assessment-progress" role="status" aria-live="polite">
@@ -329,31 +412,13 @@ export const CommandCenterPage: React.FC = () => {
       {/* B. Six KPI Cards */}
       <div className="kpi-6-grid">
         <MetricCard
-          label="Registered Agents"
-          value={metrics.registeredAgents}
-          subtitle="Identities in demo registry"
-          trend="demo"
-          icon={Bot}
-          tone="cyan"
-          onClick={() => navigate('/agents')}
-        />
-        <MetricCard
-          label="Active Agents"
-          value={metrics.activeAgents}
-          subtitle="Operational right now"
-          trend={`${metrics.verifiedAgents} verified`}
-          trendTone="positive"
-          icon={CheckCircle2}
-          tone="success"
-          onClick={() => navigate('/agents')}
-        />
-        <MetricCard
-          label="Tool Requests"
+          label="Total Gateway Requests"
           value={metrics.toolRequests}
-          subtitle="Simulated 24h volume"
-          trend="demo 24h"
+          subtitle={dataMode === 'api' ? `${metrics.allowedActions} allowed` : 'Simulated 24h volume'}
+          trend={dataMode === 'api' ? `${metrics.allowedActions} allowed` : 'demo'}
+          trendTone="positive"
           icon={Wrench}
-          tone="default"
+          tone="cyan"
           onClick={() => navigate('/policies')}
         />
         <MetricCard
@@ -367,24 +432,44 @@ export const CommandCenterPage: React.FC = () => {
           onClick={() => navigate('/policies')}
         />
         <MetricCard
-          label="Active Threats"
+          label="Pending Approvals"
+          value={metrics.pendingApprovals}
+          subtitle={dataMode === 'api' ? `${metrics.requireApproval} held in gateway` : 'Awaiting human review'}
+          trend="HITL gate"
+          trendTone="warning"
+          icon={Clock}
+          tone="violet"
+          onClick={() => navigate('/governance')}
+        />
+        <MetricCard
+          label="Threat Detections"
           value={metrics.activeThreats}
-          subtitle="Open or investigating"
-          trend="triaged"
+          subtitle={dataMode === 'api' ? `${runtimeMetrics?.threatEventsCount ?? 0} gateway events` : 'Open or investigating'}
+          trend={dataMode === 'api' ? 'persisted' : 'triaged'}
           trendTone="warning"
           icon={ShieldAlert}
           tone="warning"
           onClick={() => navigate('/threats')}
         />
         <MetricCard
-          label="Pending Approvals"
-          value={metrics.pendingApprovals}
-          subtitle="Awaiting human review"
-          trend="HITL gate"
-          trendTone="warning"
-          icon={Clock}
-          tone="violet"
-          onClick={() => navigate('/governance')}
+          label="Registered Agents"
+          value={metrics.registeredAgents}
+          subtitle={`${metrics.activeAgents} active right now`}
+          trend={`${metrics.verifiedAgents} verified`}
+          trendTone="positive"
+          icon={Bot}
+          tone="default"
+          onClick={() => navigate('/agents')}
+        />
+        <MetricCard
+          label="Controlled Tools"
+          value={dataMode === 'api' ? (runtimeMetrics?.activeToolsCount ?? registeredTools.length) : metrics.activeAgents}
+          subtitle={dataMode === 'api' ? `${runtimeMetrics?.registeredToolsCount ?? registeredTools.length} registered in catalog` : 'Operational right now'}
+          trend={databaseHealth?.status === 'ok' ? 'DB healthy' : 'demo'}
+          trendTone="positive"
+          icon={CheckCircle2}
+          tone="success"
+          onClick={() => navigate('/integrations')}
         />
       </div>
 
@@ -397,9 +482,13 @@ export const CommandCenterPage: React.FC = () => {
                 <ShieldCheck size={17} style={{ color: 'var(--accent-primary)' }} />
                 Security Posture
               </div>
-              <div className="card-subtitle">Illustrative demonstration readiness</div>
+              <div className="card-subtitle">
+                {dataMode === 'api' ? 'Live FastAPI & SQLite control-plane status' : 'Illustrative demonstration readiness'}
+              </div>
             </div>
-            <StatusBadge variant="neutral">DEMO</StatusBadge>
+            <StatusBadge variant={dataMode === 'api' ? 'success' : 'neutral'}>
+              {dataMode === 'api' ? 'LIVE' : 'DEMO'}
+            </StatusBadge>
           </div>
 
           <div className="card-body">
@@ -439,13 +528,15 @@ export const CommandCenterPage: React.FC = () => {
               </svg>
               <div>
                 <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--accent-primary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Overall Demo Score
+                  {dataMode === 'api' ? 'Control Plane Health' : 'Overall Demo Score'}
                 </div>
                 <div style={{ fontSize: '1.1rem', fontWeight: 700, marginTop: 2 }}>
                   {metrics.postureScore} / 100
                 </div>
                 <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                  Illustrative posture across 4 control planes
+                  {dataMode === 'api'
+                    ? `API ${systemHealth?.status || 'offline'} · DB ${databaseHealth?.latencyMs ?? '--'}ms · Avg GW ${runtimeMetrics?.avgTotalDurationMs ?? 0}ms`
+                    : 'Illustrative posture across 4 control planes'}
                 </div>
               </div>
             </div>
@@ -459,16 +550,34 @@ export const CommandCenterPage: React.FC = () => {
               </div>
               <div className="posture-check-row">
                 <span style={{ color: 'var(--text-secondary)' }}>Policy enforcement status</span>
-                <StatusBadge variant="success">{activePoliciesCount} Active Rules</StatusBadge>
+                <StatusBadge variant="success">{activePoliciesCount} Active Policies</StatusBadge>
               </div>
               <div className="posture-check-row">
-                <span style={{ color: 'var(--text-secondary)' }}>Threat monitoring status</span>
-                <StatusBadge variant="info">6 Categories (Sim)</StatusBadge>
+                <span style={{ color: 'var(--text-secondary)' }}>Database connectivity</span>
+                <StatusBadge variant={dataMode === 'api' ? (databaseHealth?.status === 'ok' ? 'success' : 'critical') : 'info'}>
+                  {dataMode === 'api' ? (databaseHealth?.status === 'ok' ? 'SQLite Connected' : 'Disconnected') : 'Demo Mode'}
+                </StatusBadge>
               </div>
               <div className="posture-check-row">
                 <span style={{ color: 'var(--text-secondary)' }}>Audit integrity status</span>
-                <StatusBadge variant={tamperSimulated ? 'critical' : 'success'}>
-                  {tamperSimulated ? 'Tamper Detected' : 'SHA-256 Valid'}
+                <StatusBadge
+                  variant={
+                    dataMode === 'api'
+                      ? auditVerify?.valid
+                        ? 'success'
+                        : 'critical'
+                      : tamperSimulated
+                        ? 'critical'
+                        : 'success'
+                  }
+                >
+                  {dataMode === 'api'
+                    ? auditVerify?.valid
+                      ? `SHA-256 Valid (${auditVerify.verifiedRecords})`
+                      : 'Integrity Anomaly'
+                    : tamperSimulated
+                      ? 'Tamper Detected'
+                      : 'SHA-256 Valid'}
                 </StatusBadge>
               </div>
             </div>
@@ -484,7 +593,9 @@ export const CommandCenterPage: React.FC = () => {
                 Agent Activity Analytics
               </div>
               <div className="card-subtitle">
-                Allowed, blocked, and approval-required tool requests (simulated data)
+                {dataMode === 'api'
+                  ? 'Allowed, blocked, and approval-required gateway events (live backend history)'
+                  : 'Allowed, blocked, and approval-required tool requests (simulated data)'}
               </div>
             </div>
             <div className="tabs-bar" role="group" aria-label="Select analytics time range">
@@ -505,6 +616,12 @@ export const CommandCenterPage: React.FC = () => {
             </div>
           </div>
           <div className="card-body" style={{ height: 290 }}>
+            {activityData.length === 0 ? (
+              <EmptyState
+                title="No gateway requests recorded yet"
+                description="Submit a controlled tool request in the Runtime Security Gateway Console below to see live request telemetry."
+              />
+            ) : (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={activityData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
                 <defs>
@@ -526,7 +643,10 @@ export const CommandCenterPage: React.FC = () => {
                     borderColor: 'var(--border-strong)',
                     borderRadius: 8,
                     fontSize: 12,
+                    color: 'var(--text-primary)',
                   }}
+                  itemStyle={{ color: 'var(--text-primary)' }}
+                  labelStyle={{ color: 'var(--text-secondary)' }}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Area
@@ -555,9 +675,17 @@ export const CommandCenterPage: React.FC = () => {
                 />
               </AreaChart>
             </ResponsiveContainer>
+            )}
           </div>
         </section>
       </div>
+
+      {/* Runtime Security Gateway Console */}
+      <RuntimeGatewayConsole
+        agents={agents}
+        registeredTools={registeredTools}
+        onExecuted={refreshDashboard}
+      />
 
       {/* Interactive Runtime Security Topology */}
       <div style={{ marginBottom: 16 }}>

@@ -105,7 +105,11 @@ export const HowItWorksPage: React.FC = () => {
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={enterConsole}>
+          <button
+            type="button"
+            className="btn btn-sm how-it-works-console-btn"
+            onClick={enterConsole}
+          >
             Enter Security Console <ArrowRight size={14} />
           </button>
         </div>

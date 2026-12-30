@@ -55,6 +55,10 @@ function CategoryIcon({ category }: { category: IntegrationConfig['category'] })
 
 export const IntegrationsPage: React.FC = () => {
   const {
+    dataMode,
+    backendConnected,
+    integrationsProbe,
+    registeredTools,
     agents,
     integrations,
     updateIntegration,
@@ -83,7 +87,7 @@ export const IntegrationsPage: React.FC = () => {
     [integrations, selectedId]
   );
 
-  // Sync live agent count dynamically into LangGraph Runtime details display
+  // Sync live agent count dynamically into LangGraph / Tool Registry details display
   const hydratedIntegrations = useMemo(
     () =>
       integrations.map((item) =>
@@ -130,42 +134,47 @@ export const IntegrationsPage: React.FC = () => {
 
   const handleTestOne = async (item: IntegrationConfig) => {
     setTestingId(item.id);
-    const updated = await runIntegrationHealthCheck(item.id);
-    setTestingId(null);
-
-    if (!updated) return;
-    if (updated.status === 'CONFIGURED_LOCAL' || updated.status === 'CONNECTED') {
+    try {
+      const updated = await runIntegrationHealthCheck(item.id);
+      if (!updated) return;
       pushToast({
-        title: `${item.name}: Local Demo Check Ready`,
+        title: `${item.name}: ${updated.status}`,
         description: updated.healthNote,
-        tone: 'info',
+        tone: updated.status === 'CONNECTED' || updated.status === 'CONFIGURED_LOCAL' ? 'success' : 'warning',
       });
-    } else if (updated.status === 'DEGRADED') {
+    } catch (err: unknown) {
       pushToast({
-        title: `${item.name}: Degraded (Demo Check)`,
-        description: updated.diagnosticError ?? updated.healthNote,
-        tone: 'warning',
+        title: `Health Check Failed`,
+        description: err instanceof Error ? err.message : 'Backend probe failed.',
+        tone: 'error',
       });
-    } else {
-      pushToast({
-        title: `${item.name}: Disconnected (Demo Mode)`,
-        description: updated.diagnosticError ?? updated.healthNote,
-        tone: 'warning',
-      });
+    } finally {
+      setTestingId(null);
     }
   };
 
   const handleRunAllChecks = async () => {
     if (runningAllChecks) return;
     setRunningAllChecks(true);
-    await runAllIntegrationHealthChecks();
-    setRunningAllChecks(false);
-    pushToast({
-      title: 'Deterministic Diagnostics Complete',
-      description:
-        'Updated all 12 integration checks in session state (external runtimes remain disconnected in frontend demo).',
-      tone: 'info',
-    });
+    try {
+      await runAllIntegrationHealthChecks();
+      pushToast({
+        title: dataMode === 'api' ? 'Live Infrastructure Probes Complete' : 'Deterministic Diagnostics Complete',
+        description:
+          dataMode === 'api'
+            ? 'Refreshed live connectivity status for Backend API, SQLite DB, Gateway, Tool Registry, and Ollama.'
+            : 'Updated all integration checks in session state.',
+        tone: dataMode === 'api' ? 'success' : 'info',
+      });
+    } catch (err: unknown) {
+      pushToast({
+        title: 'Probe Failed',
+        description: err instanceof Error ? err.message : 'Unable to probe backend integrations.',
+        tone: 'error',
+      });
+    } finally {
+      setRunningAllChecks(false);
+    }
   };
 
   const handleSaveModal = (updated: IntegrationConfig) => {
@@ -226,26 +235,53 @@ export const IntegrationsPage: React.FC = () => {
           </p>
           <div className="command-status-strip">
             <span className="status-pill">
-              <span className="status-dot" style={{ background: 'var(--status-warning)' }} />
-              DEMO MODE (No Live Backend)
+              <span
+                className="status-dot"
+                style={{
+                  background:
+                    dataMode === 'api'
+                      ? backendConnected
+                        ? 'var(--status-success)'
+                        : 'var(--status-critical)'
+                      : 'var(--status-warning)',
+                }}
+              />
+              {dataMode === 'api'
+                ? backendConnected
+                  ? 'LIVE BACKEND CONNECTED'
+                  : 'BACKEND DISCONNECTED'
+                : 'DEMO MODE (No Live Backend)'}
             </span>
             <span className="status-pill">
-              Profile: <strong className="mono">{deploymentEnv.toUpperCase()}</strong>
+              Profile:{' '}
+              <strong className="mono">
+                {(dataMode === 'api'
+                  ? integrationsProbe?.environment || 'development'
+                  : deploymentEnv
+                ).toUpperCase()}
+              </strong>
             </span>
             <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-              Last config validation: {formatUtcTimestamp(lastConfigValidatedAt)}
+              Last checked:{' '}
+              {formatUtcTimestamp(
+                dataMode === 'api'
+                  ? integrationsProbe?.checkedAt || lastConfigValidatedAt
+                  : lastConfigValidatedAt
+              )}
             </span>
           </div>
         </div>
 
         <div className="workspace-actions">
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={handleResetAllDemo}
-          >
-            <RotateCcw size={14} /> Reset Demo State
-          </button>
+          {dataMode === 'demo' && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleResetAllDemo}
+            >
+              <RotateCcw size={14} /> Reset Demo State
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-primary btn-sm"
@@ -253,15 +289,17 @@ export const IntegrationsPage: React.FC = () => {
             onClick={() => void handleRunAllChecks()}
           >
             <RefreshCw size={14} className={runningAllChecks ? 'spin' : undefined} />
-            {runningAllChecks ? 'Running Diagnostics...' : 'Run All Health Checks'}
+            {runningAllChecks ? 'Running Live Probes...' : 'Run All Health Checks'}
           </button>
         </div>
       </div>
 
-      <DemoBanner
-        tag="DEMO MODE / HONEST CONNECTIVITY"
-        message="AgentShield is running as a standalone Frontend UI Foundation in DEMO MODE. Connection checks, environment edits, and health metrics reflect session-local simulation only — no host files or live FastAPI, PostgreSQL, Ollama, or OpenTelemetry backends are modified."
-      />
+      {dataMode === 'demo' && (
+        <DemoBanner
+          tag="DEMO MODE / HONEST CONNECTIVITY"
+          message="AgentShield is running in offline DEMO MODE. Connection checks reflect session simulation only."
+        />
+      )}
 
       {/* Section 3: Workspace Overview KPIs */}
       <div className="kpi-5-grid">
@@ -433,16 +471,13 @@ export const IntegrationsPage: React.FC = () => {
                         <StatusBadge variant={item.enabled ? 'success' : 'neutral'}>
                           {item.enabled ? 'ENABLED' : 'DISABLED'}
                         </StatusBadge>
-                        <StatusBadge variant={item.configured ? 'info' : 'warning'}>
-                          {item.configured ? 'CONFIGURED (DEMO)' : 'NOT CONFIGURED'}
-                        </StatusBadge>
-                        <StatusBadge
-                          variant={item.category === 'SECURITY_SERVICE' ? 'cyan' : 'neutral'}
-                        >
-                          {item.category === 'SECURITY_SERVICE'
-                            ? 'SIMULATED UI + PLANNED BACKEND'
-                            : 'PLANNED BACKEND / RUNTIME'}
-                        </StatusBadge>
+                        {dataMode === 'api' ? (
+                          <StatusBadge variant="cyan">LIVE FASTAPI PROBE</StatusBadge>
+                        ) : (
+                          <StatusBadge variant={item.configured ? 'info' : 'warning'}>
+                            {item.configured ? 'CONFIGURED (DEMO)' : 'NOT CONFIGURED'}
+                          </StatusBadge>
+                        )}
                       </div>
 
                       <div
@@ -518,23 +553,50 @@ export const IntegrationsPage: React.FC = () => {
         onSelectIntegration={(item) => setSelectedId(item.id)}
       />
 
-      {/* Section 5: Environment Configuration */}
-      <EnvironmentConfigSection
-        deploymentEnv={deploymentEnv}
-        onSelectEnv={(env: DeploymentEnvKey) => setDeploymentEnv(env)}
-        envVars={currentEnvVars}
-        onChangeVar={updateEnvVar}
-        onResetEnv={(env) => {
-          resetEnvConfig(env);
-          pushToast({
-            title: `Reset ${env} demo environment variables`,
-            description: 'Restored session variable defaults.',
-            tone: 'info',
-          });
-        }}
-        onValidate={handleValidateConfig}
-        lastValidatedAt={lastConfigValidatedAt}
-      />
+      {/* Section 5: Environment Configuration (Redacted Safe Server Posture in Live Mode) */}
+      {dataMode === 'api' && integrationsProbe ? (
+        <section className="card" aria-label="Backend Safe Runtime Posture" style={{ marginBottom: 18 }}>
+          <div className="card-header">
+            <div className="card-title-wrap">
+              <div className="card-title">
+                <Server size={17} style={{ color: 'var(--accent-primary)' }} />
+                Server Runtime Posture (Secret-Free Metadata)
+              </div>
+              <div className="card-subtitle">
+                Live read-only FastAPI configuration summary. Signing keys, bootstrap tokens, PEP credentials, and database credentials are never exposed.
+              </div>
+            </div>
+            <StatusBadge variant="success">{registeredTools.length} Registered Tools</StatusBadge>
+          </div>
+          <div className="card-body">
+            <div className="kv-grid">
+              {Object.entries(integrationsProbe.safePosture).map(([k, v]) => (
+                <div key={k} className="kv-item">
+                  <span className="kv-label">{k}</span>
+                  <span className="kv-value mono">{String(v)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : (
+        <EnvironmentConfigSection
+          deploymentEnv={deploymentEnv}
+          onSelectEnv={(env: DeploymentEnvKey) => setDeploymentEnv(env)}
+          envVars={currentEnvVars}
+          onChangeVar={updateEnvVar}
+          onResetEnv={(env) => {
+            resetEnvConfig(env);
+            pushToast({
+              title: `Reset ${env} demo environment variables`,
+              description: 'Restored session variable defaults.',
+              tone: 'info',
+            });
+          }}
+          onValidate={handleValidateConfig}
+          lastValidatedAt={lastConfigValidatedAt}
+        />
+      )}
 
       {/* Sections 6 & 9: Connection Diagnostics & Security Configuration Checklist */}
       <DiagnosticsAndChecklistSection

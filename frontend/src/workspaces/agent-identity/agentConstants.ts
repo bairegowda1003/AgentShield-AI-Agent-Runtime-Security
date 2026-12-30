@@ -1,6 +1,10 @@
 import type { VerificationMethod } from '@/types/domain';
 
 export const AVAILABLE_TOOLS = [
+  'doc_lookup',
+  'security_status',
+  'sample_report',
+  'sim_notify',
   'web_search',
   'kb_public_lookup',
   'hr_kb_search',
@@ -18,6 +22,10 @@ export const AVAILABLE_TOOLS = [
 ] as const;
 
 export const AVAILABLE_PERMISSIONS = [
+  'read:docs',
+  'read:telemetry',
+  'write:reports',
+  'notify:alerts',
   'search:public_web',
   'kb:public_read',
   'kb:hr_read',
@@ -43,7 +51,7 @@ export const MODEL_PROVIDERS = [
 ] as const;
 
 export const IDENTITY_TYPES: { value: VerificationMethod; label: string }[] = [
+  { value: 'ED25519_KEY', label: 'Ed25519 Asymmetric Key (Supported)' },
   { value: 'SPIFFE_X509', label: 'SPIFFE X.509 SVID (Planned)' },
-  { value: 'ED25519_KEY', label: 'Ed25519 Asymmetric Key (Planned)' },
   { value: 'SIGNED_JWT', label: 'Signed Service JWT (Planned)' },
 ];

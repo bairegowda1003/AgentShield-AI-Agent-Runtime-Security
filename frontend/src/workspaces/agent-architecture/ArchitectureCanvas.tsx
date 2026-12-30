@@ -3,7 +3,6 @@ import {
   applyNodeChanges,
   Background,
   MarkerType,
-  MiniMap,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
@@ -13,6 +12,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Maximize2, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { useTheme } from '@/contexts/ThemeContext';
 import type { AgentIdentity, DecisionType } from '@/types/domain';
 import { DecisionBadge, StatusBadge } from '@/components/badges/StatusBadge';
 import {
@@ -100,6 +100,7 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
   activeStepIndex,
   onResetAll,
 }) => {
+  const { theme } = useTheme();
   const { zoomIn, zoomOut, fitView } = useReactFlow();
   const [controlPositions, setControlPositions] = useState<
     Record<string, { x: number; y: number }>
@@ -207,6 +208,7 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
 
       return {
         id: ed.id,
+        type: 'smoothstep',
         source: ed.source,
         target: ed.target,
         sourceHandle: ed.sourceHandle,
@@ -218,8 +220,10 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
           strokeWidth: isActiveSimEdge ? 3 : visible ? 2.1 : 1,
           opacity: visible ? 1 : 0.16,
         },
-        labelStyle: { fill: 'var(--text-secondary)', fontSize: 10.5, fontWeight: 600 },
-        labelBgStyle: { fill: 'var(--bg-surface)', fillOpacity: 0.92 },
+        labelStyle: { fill: 'var(--text-primary)', fontSize: 11, fontWeight: 600 },
+        labelBgStyle: { fill: 'var(--bg-surface)', fillOpacity: 0.94, stroke: 'var(--border-default)' },
+        labelBgPadding: [6, 3],
+        labelBgBorderRadius: 4,
         markerEnd: { type: MarkerType.ArrowClosed, color },
       };
     });
@@ -230,7 +234,7 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
       {
         id: 'gw-hub',
         type: 'securityNode',
-        position: { x: 430, y: 190 },
+        position: { x: 430, y: 240 },
         selected: selectedNodeId === 'gw-hub',
         data: {
           label: 'AgentShield Security Gateway',
@@ -248,7 +252,7 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
       nodes.push({
         id: nodeId,
         type: 'securityNode',
-        position: { x: 30, y: 20 + idx * 96 },
+        position: { x: 30, y: 20 + idx * 108 },
         selected: selectedNodeId === nodeId,
         data: {
           label: agent.name,
@@ -266,6 +270,7 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
       const color = PATH_KIND_COLOR[decision];
       edges.push({
         id: `edge-${nodeId}-gw`,
+        type: 'smoothstep',
         source: nodeId,
         target: 'gw-hub',
         sourceHandle: 'right',
@@ -277,8 +282,10 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
           strokeWidth: pathFilter === 'ALL' || pathFilter === decision ? 2 : 1,
           opacity: pathFilter === 'ALL' || pathFilter === decision ? 1 : 0.2,
         },
-        labelStyle: { fill: 'var(--text-secondary)', fontSize: 10.5 },
-        labelBgStyle: { fill: 'var(--bg-surface)', fillOpacity: 0.92 },
+        labelStyle: { fill: 'var(--text-primary)', fontSize: 11, fontWeight: 600 },
+        labelBgStyle: { fill: 'var(--bg-surface)', fillOpacity: 0.94 },
+        labelBgPadding: [6, 3],
+        labelBgBorderRadius: 4,
         markerEnd: { type: MarkerType.ArrowClosed, color },
       });
     });
@@ -288,7 +295,7 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
       nodes.push({
         id: toolId,
         type: 'securityNode',
-        position: { x: 800, y: 12 + idx * 78 },
+        position: { x: 810, y: 16 + idx * 102 },
         selected: selectedNodeId === toolId,
         data: {
           label: tool,
@@ -303,6 +310,7 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
       const color = PATH_KIND_COLOR[decision];
       edges.push({
         id: `edge-gw-${toolId}`,
+        type: 'smoothstep',
         source: 'gw-hub',
         target: toolId,
         sourceHandle: 'right',
@@ -314,8 +322,10 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
           strokeWidth: pathFilter === 'ALL' || pathFilter === decision ? 2 : 1,
           opacity: pathFilter === 'ALL' || pathFilter === decision ? 1 : 0.2,
         },
-        labelStyle: { fill: 'var(--text-secondary)', fontSize: 10.5 },
-        labelBgStyle: { fill: 'var(--bg-surface)', fillOpacity: 0.92 },
+        labelStyle: { fill: 'var(--text-primary)', fontSize: 11, fontWeight: 600 },
+        labelBgStyle: { fill: 'var(--bg-surface)', fillOpacity: 0.94 },
+        labelBgPadding: [6, 3],
+        labelBgBorderRadius: 4,
         markerEnd: { type: MarkerType.ArrowClosed, color },
       });
     });
@@ -349,13 +359,13 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
     setControlPositions(initial);
     onResetAll();
     window.setTimeout(() => {
-      void fitView({ padding: 0.14, duration: 280 });
+      void fitView({ padding: 0.06, duration: 280 });
     }, 30);
   };
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void fitView({ padding: 0.14, duration: 240 });
+      void fitView({ padding: 0.06, duration: 240 });
     }, 40);
     return () => window.clearTimeout(timer);
   }, [viewMode, fitView]);
@@ -408,7 +418,7 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => void fitView({ padding: 0.14, duration: 260 })}
+            onClick={() => void fitView({ padding: 0.06, duration: 260 })}
           >
             <Maximize2 size={14} /> Fit View
           </button>
@@ -465,6 +475,7 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
       {/* React Flow Canvas */}
       <div className="reactflow-wrapper">
         <ReactFlow
+          colorMode={theme}
           nodes={activeNodes}
           edges={activeEdges}
           nodeTypes={nodeTypes}
@@ -475,18 +486,12 @@ const ArchitectureCanvasInner: React.FC<ArchitectureCanvasInnerProps> = ({
             }
           }}
           fitView
-          fitViewOptions={{ padding: 0.14 }}
+          fitViewOptions={{ padding: 0.06 }}
           minZoom={0.32}
           maxZoom={1.9}
           attributionPosition="bottom-left"
         >
           <Background color="var(--border-default)" gap={20} />
-          <MiniMap
-            pannable
-            zoomable
-            nodeColor="var(--bg-surface-secondary)"
-            maskColor="rgba(9, 12, 18, 0.62)"
-          />
         </ReactFlow>
       </div>
     </div>

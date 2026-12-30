@@ -19,6 +19,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAppState } from '@/contexts/AppStateContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import type {
   ApprovalRequest,
@@ -52,6 +53,7 @@ const RISK_ORDER: Record<SeverityLevel, number> = {
 
 export const GovernancePage: React.FC = () => {
   const {
+    dataMode,
     agents,
     policies,
     threats,
@@ -59,6 +61,7 @@ export const GovernancePage: React.FC = () => {
     approvals,
     resolveApproval,
     auditRecords,
+    auditVerify,
     tamperSimulated,
     simulateAuditTamper,
     verifyAuditChain,
@@ -66,6 +69,7 @@ export const GovernancePage: React.FC = () => {
     isRefreshing,
     refreshDashboard,
   } = useAppState();
+  const { canAdminister } = useAuth();
   const { pushToast } = useToast();
 
   const [section, setSection] = useState<'approvals' | 'audit'>('approvals');
@@ -177,39 +181,60 @@ export const GovernancePage: React.FC = () => {
 
   const handleConfirmApproval = async (note: string) => {
     if (!confirmState) return;
-    await resolveApproval(confirmState.request.id, confirmState.decision, note);
-    pushToast({
-      title:
-        confirmState.decision === 'APPROVED'
-          ? `Approved ${confirmState.request.id}`
-          : `Rejected ${confirmState.request.id}`,
-      description:
-        'Session state updated across Command Center & Approval Queue; SHA-256 audit record appended.',
-      tone: confirmState.decision === 'APPROVED' ? 'success' : 'warning',
-    });
-    setConfirmState(null);
+    try {
+      await resolveApproval(confirmState.request.id, confirmState.decision, note);
+      pushToast({
+        title:
+          confirmState.decision === 'APPROVED'
+            ? `Approved ${confirmState.request.id}`
+            : `Rejected ${confirmState.request.id}`,
+        description:
+          dataMode === 'api'
+            ? 'Decision persisted in backend governance store and recorded in SHA-256 audit chain.'
+            : 'Session state updated across Command Center & Approval Queue; SHA-256 audit record appended.',
+        tone: confirmState.decision === 'APPROVED' ? 'success' : 'warning',
+      });
+      setConfirmState(null);
+    } catch (err: unknown) {
+      pushToast({
+        title: 'Governance Action Rejected',
+        description: err instanceof Error ? err.message : 'Unable to persist approval decision.',
+        tone: 'error',
+      });
+    }
   };
 
   const handleVerifyChain = async () => {
-    const result = await verifyAuditChain();
-    if (result.valid) {
-      setVerifyMessage({
-        valid: true,
-        text: `Verified ${auditRecords.length} audit records via Web Crypto SHA-256. Every hash link matches sequentially.`,
-      });
+    try {
+      const result = await verifyAuditChain();
+      if (result.valid) {
+        setVerifyMessage({
+          valid: true,
+          text:
+            dataMode === 'api'
+              ? `Verified ${auditVerify?.verifiedRecords ?? auditRecords.length} backend SHA-256 audit records (${auditVerify?.status ?? 'VALID'}).`
+              : `Verified ${auditRecords.length} audit records via Web Crypto SHA-256. Every hash link matches sequentially.`,
+        });
+        pushToast({
+          title: 'Audit integrity verified',
+          description: 'Zero tampering detected across the SHA-256 hash chain.',
+          tone: 'success',
+        });
+      } else {
+        setVerifyMessage({
+          valid: false,
+          text: `Integrity failure detected${result.brokenSequence ? ` at sequence #${result.brokenSequence}` : ''}! Recomputed SHA-256 differs from stored hash.`,
+        });
+        pushToast({
+          title: 'Audit tampering detected',
+          description: `Broken SHA-256 hash identified${result.brokenSequence ? ` at sequence #${result.brokenSequence}` : ''}.`,
+          tone: 'error',
+        });
+      }
+    } catch (err: unknown) {
       pushToast({
-        title: 'Audit integrity verified',
-        description: 'Zero tampering detected across the SHA-256 demonstration chain.',
-        tone: 'success',
-      });
-    } else {
-      setVerifyMessage({
-        valid: false,
-        text: `Integrity failure detected at sequence #${result.brokenSequence}! Recomputed SHA-256 differs from stored hash.`,
-      });
-      pushToast({
-        title: 'Audit tampering detected',
-        description: `Broken SHA-256 hash identified at sequence #${result.brokenSequence}.`,
+        title: 'Audit Verification Failed',
+        description: err instanceof Error ? err.message : 'Unable to verify audit hash chain.',
         tone: 'error',
       });
     }
@@ -312,7 +337,7 @@ export const GovernancePage: React.FC = () => {
           >
             <Eye size={13} /> Details
           </button>
-          {row.status === 'PENDING' && (
+          {row.status === 'PENDING' && (dataMode === 'demo' || canAdminister) && (
             <>
               <button
                 type="button"
@@ -484,7 +509,9 @@ export const GovernancePage: React.FC = () => {
         </div>
 
         <div className="workspace-actions">
-          <StatusBadge variant="warning">DEMO DATA / SIMULATED GOVERNANCE</StatusBadge>
+          <StatusBadge variant={dataMode === 'api' ? 'success' : 'warning'}>
+            {dataMode === 'api' ? 'LIVE HITL & SHA-256 AUDIT CHAIN' : 'DEMO DATA / SIMULATED GOVERNANCE'}
+          </StatusBadge>
           <div className="tabs-bar">
             <button
               type="button"
@@ -506,7 +533,7 @@ export const GovernancePage: React.FC = () => {
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={refreshDashboard}
+            onClick={() => void refreshDashboard()}
             disabled={isRefreshing}
           >
             <RefreshCw size={14} className={isRefreshing ? 'spin' : undefined} />
@@ -515,10 +542,12 @@ export const GovernancePage: React.FC = () => {
         </div>
       </div>
 
-      <DemoBanner
-        tag="DEMONSTRATION GOVERNANCE & AUDIT"
-        message="Approval workflows and audit chains use session demonstration fixtures. SHA-256 digests compute genuinely in-browser via Web Crypto API, while production immutability awaits FastAPI + PostgreSQL."
-      />
+      {dataMode === 'demo' && (
+        <DemoBanner
+          tag="DEMONSTRATION GOVERNANCE & AUDIT"
+          message="Approval workflows and audit chains use session demonstration fixtures. Connect FastAPI backend for persistent approval enforcement."
+        />
+      )}
 
       {section === 'approvals' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -834,7 +863,7 @@ export const GovernancePage: React.FC = () => {
                   <ShieldCheck size={14} /> Verify Hash Chain
                 </button>
 
-                {!tamperSimulated ? (
+                {dataMode === 'demo' && (!tamperSimulated ? (
                   <button
                     type="button"
                     className="btn btn-danger btn-sm"
@@ -866,7 +895,7 @@ export const GovernancePage: React.FC = () => {
                   >
                     <RotateCcw size={14} /> Restore Valid Chain
                   </button>
-                )}
+                ))}
               </div>
             </div>
 
@@ -1218,7 +1247,7 @@ export const GovernancePage: React.FC = () => {
         tone={confirmState?.decision === 'APPROVED' ? 'success' : 'danger'}
         requireNote
         noteLabel="Mandatory Decision Reason (Recorded in Audit Chain)"
-        notePlaceholder="Enter governance rationale (minimum 3 characters)..."
+        notePlaceholder="Enter governance rationale (minimum 5 characters)..."
         onCancel={() => setConfirmState(null)}
         onConfirm={(note) => void handleConfirmApproval(note)}
       />

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   Ban,
@@ -8,9 +8,15 @@ import {
   Power,
   ScrollText,
   ShieldAlert,
+  ShieldCheck,
+  ShieldX,
   Wrench,
 } from 'lucide-react';
 import type { AgentIdentity, AuditRecord, SecurityEvent } from '@/types/domain';
+import type { BackendAgentToolGovernanceItem, BackendChallengeResponse } from '@/types/backend';
+import { agentsApi } from '@/services/api/agentsApi';
+import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/contexts/ToastContext';
 import { formatShortTime, formatUtcTimestamp, truncateHash } from '@/utils/hash';
 import { SlideDrawer } from '@/components/drawers/SlideDrawer';
 import {
@@ -28,8 +34,9 @@ interface AgentDetailDrawerProps {
   onEdit: (agent: AgentIdentity) => void;
   onRequestStatusChange: (
     agent: AgentIdentity,
-    targetStatus: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED'
+    targetStatus: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'REVOKED'
   ) => void;
+  onRefreshRequested?: () => Promise<void>;
 }
 
 export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
@@ -39,11 +46,146 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
   onClose,
   onEdit,
   onRequestStatusChange,
+  onRefreshRequested,
 }) => {
+  const { dataMode, canAdminister } = useAuth();
+  const { pushToast } = useToast();
+
+  const [toolGrants, setToolGrants] = useState<BackendAgentToolGovernanceItem[]>([]);
+  const [toolsLoading, setToolsLoading] = useState(false);
+  const [challengeData, setChallengeData] = useState<BackendChallengeResponse | null>(null);
+  const [signatureInput, setSignatureInput] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [authzBusyId, setAuthzBusyId] = useState<string | null>(null);
+
+  const loadAgentTools = useCallback(async () => {
+    if (dataMode !== 'api' || !agent) {
+      setToolGrants([]);
+      return;
+    }
+    setToolsLoading(true);
+    try {
+      const items = await agentsApi.listAgentTools(agent.id);
+      setToolGrants(items);
+    } catch {
+      setToolGrants([]);
+    } finally {
+      setToolsLoading(false);
+    }
+  }, [dataMode, agent]);
+
+  useEffect(() => {
+    setChallengeData(null);
+    setSignatureInput('');
+    void loadAgentTools();
+  }, [loadAgentTools]);
+
   const agentEvents = agent ? events.filter((e) => e.agentId === agent.id).slice(0, 4) : [];
   const agentAudits = agent
-    ? auditRecords.filter((a) => a.agentName === agent.name).slice(0, 4)
+    ? auditRecords.filter((a) => a.agentId === agent.id || a.agentName === agent.name).slice(0, 4)
     : [];
+
+  const handleIssueChallenge = async () => {
+    if (!agent) return;
+    try {
+      const ch = await agentsApi.issueChallenge(agent.id, 'VERIFY_IDENTITY');
+      setChallengeData(ch);
+      pushToast({
+        title: 'Ed25519 Challenge Issued',
+        description: `Challenge ${ch.challengeId} expires at ${formatShortTime(ch.expiresAt)}.`,
+        tone: 'info',
+      });
+    } catch (err: unknown) {
+      pushToast({
+        title: 'Challenge Issuance Failed',
+        description: err instanceof Error ? err.message : 'Unable to issue challenge.',
+        tone: 'error',
+      });
+    }
+  };
+
+  const handleSubmitVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!agent || !challengeData || !signatureInput.trim()) return;
+    setVerifying(true);
+    try {
+      await agentsApi.verifyChallenge(agent.id, {
+        challengeId: challengeData.challengeId,
+        challenge: challengeData.challenge,
+        signature: signatureInput.trim(),
+      });
+      setChallengeData(null);
+      setSignatureInput('');
+      pushToast({
+        title: 'Cryptographic Identity Verified',
+        description: `${agent.name} is now VERIFIED and ACTIVE.`,
+        tone: 'success',
+      });
+      if (onRefreshRequested) await onRefreshRequested();
+    } catch (err: unknown) {
+      pushToast({
+        title: 'Signature Verification Failed',
+        description: err instanceof Error ? err.message : 'Invalid signature or expired challenge.',
+        tone: 'error',
+      });
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const handleAuthorizeTool = async (item: BackendAgentToolGovernanceItem) => {
+    if (!agent) return;
+    const scopes = item.requestedScope
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (scopes.length === 0) return;
+
+    setAuthzBusyId(item.toolId);
+    try {
+      await agentsApi.authorizeAgentTool(agent.id, item.toolId, scopes);
+      pushToast({
+        title: 'Tool Authorized',
+        description: `Granted ${item.toolName} (${scopes.join(', ')}) for ${agent.name}.`,
+        tone: 'success',
+      });
+      await loadAgentTools();
+      if (onRefreshRequested) await onRefreshRequested();
+    } catch (err: unknown) {
+      pushToast({
+        title: 'Authorization Failed',
+        description: err instanceof Error ? err.message : 'Unable to authorize tool.',
+        tone: 'error',
+      });
+    } finally {
+      setAuthzBusyId(null);
+    }
+  };
+
+  const handleRevokeTool = async (item: BackendAgentToolGovernanceItem) => {
+    if (!agent) return;
+    setAuthzBusyId(item.toolId);
+    try {
+      await agentsApi.revokeAgentTool(agent.id, item.toolId, 'Revoked by operator in Identity Studio');
+      pushToast({
+        title: 'Tool Authorization Revoked',
+        description: `Revoked ${item.toolName} grant for ${agent.name}.`,
+        tone: 'warning',
+      });
+      await loadAgentTools();
+      if (onRefreshRequested) await onRefreshRequested();
+    } catch (err: unknown) {
+      pushToast({
+        title: 'Revocation Failed',
+        description: err instanceof Error ? err.message : 'Unable to revoke tool authorization.',
+        tone: 'error',
+      });
+    } finally {
+      setAuthzBusyId(null);
+    }
+  };
+
+  const isRevoked = agent?.status === 'REVOKED';
 
   return (
     <SlideDrawer
@@ -52,12 +194,13 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
       title={agent ? agent.name : 'Agent Details'}
       subtitle={agent ? `${agent.id} · ${agent.slug}` : undefined}
       footer={
-        agent && (
+        agent &&
+        (!isRevoked && (dataMode === 'demo' || canAdminister)) && (
           <>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => onEdit(agent)}>
               <Edit3 size={14} /> Edit
             </button>
-            {agent.status !== 'ACTIVE' && (
+            {agent.status !== 'ACTIVE' && agent.identityVerified && (
               <button
                 type="button"
                 className="btn btn-success btn-sm"
@@ -66,22 +209,22 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
                 <Power size={14} /> Activate
               </button>
             )}
-            {agent.status === 'ACTIVE' && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => onRequestStatusChange(agent, 'INACTIVE')}
-              >
-                <Power size={14} /> Deactivate
-              </button>
-            )}
             {agent.status !== 'SUSPENDED' && (
               <button
                 type="button"
-                className="btn btn-danger btn-sm"
+                className="btn btn-secondary btn-sm"
                 onClick={() => onRequestStatusChange(agent, 'SUSPENDED')}
               >
                 <Ban size={14} /> Suspend
+              </button>
+            )}
+            {dataMode === 'api' && (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() => onRequestStatusChange(agent, 'REVOKED')}
+              >
+                <ShieldX size={14} /> Revoke
               </button>
             )}
           </>
@@ -94,7 +237,9 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
             <AgentStatusBadge status={agent.status} />
             <IdentityStatusBadge status={agent.identityStatus} />
             <StatusBadge variant="info">Risk: {agent.riskTier}</StatusBadge>
-            <StatusBadge variant="neutral">SIMULATED RECORD</StatusBadge>
+            <StatusBadge variant={dataMode === 'api' ? 'cyan' : 'neutral'}>
+              {dataMode === 'api' ? 'LIVE BACKEND RECORD' : 'SIMULATED RECORD'}
+            </StatusBadge>
           </div>
 
           <div>
@@ -124,7 +269,7 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
             <div className="kv-item">
               <span className="kv-label">Endpoint</span>
               <span className="kv-value mono" style={{ fontSize: '0.78rem' }}>
-                {agent.endpoint || 'Not configured (demo)'}
+                {agent.endpoint || 'Not configured'}
               </span>
             </div>
             <div className="kv-item">
@@ -132,10 +277,8 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
               <span className="kv-value mono">{formatUtcTimestamp(agent.createdAt)}</span>
             </div>
             <div className="kv-item">
-              <span className="kv-label">24h Requests / Blocked</span>
-              <span className="kv-value mono">
-                {agent.requestsToday} / {agent.blockedToday} blocked
-              </span>
+              <span className="kv-label">Last Activity</span>
+              <span className="kv-value mono">{formatUtcTimestamp(agent.lastSeenAt)}</span>
             </div>
           </div>
 
@@ -144,7 +287,7 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
               className="form-label"
               style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}
             >
-              <KeyRound size={14} /> Identity Verification Information
+              <KeyRound size={14} /> Cryptographic Identity Verification
             </div>
             <div
               style={{
@@ -164,12 +307,57 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
               <pre className="code-block" style={{ padding: '7px 9px' }}>
                 {agent.identityFingerprint}
               </pre>
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'flex', gap: 6 }}>
-                <ShieldAlert size={14} style={{ flexShrink: 0, color: 'var(--status-warning)' }} />
-                <span>
-                  Simulated frontend identity state. Real cryptographic attestation and credential issuance occur only after FastAPI + SPIFFE/Ed25519 backend integration.
-                </span>
-              </div>
+              {dataMode === 'api' ? (
+                <>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', display: 'flex', gap: 6 }}>
+                    <ShieldCheck size={14} style={{ flexShrink: 0, color: 'var(--accent-primary)' }} />
+                    <span>
+                      Backed by Phase 2B Ed25519 challenge-response verification. Identity verification proves workload authenticity and never authorizes tools automatically.
+                    </span>
+                  </div>
+                  {!agent.identityVerified && agent.status === 'PENDING_VERIFICATION' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => void handleIssueChallenge()}
+                      >
+                        <KeyRound size={13} /> Issue Verification Challenge
+                      </button>
+                      {challengeData && (
+                        <form
+                          onSubmit={(e) => void handleSubmitVerification(e)}
+                          style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+                        >
+                          <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                            Sign canonical challenge with agent Ed25519 private key (outside browser) and paste base64 signature:
+                          </div>
+                          <pre className="code-block" style={{ fontSize: '0.7rem', padding: 8 }}>
+                            {challengeData.challenge}
+                          </pre>
+                          <input
+                            className="input mono"
+                            placeholder="Base64 Ed25519 signature..."
+                            value={signatureInput}
+                            onChange={(e) => setSignatureInput(e.target.value)}
+                            required
+                          />
+                          <button type="submit" className="btn btn-primary btn-sm" disabled={verifying}>
+                            {verifying ? 'Verifying Signature...' : 'Submit Signed Challenge'}
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'flex', gap: 6 }}>
+                  <ShieldAlert size={14} style={{ flexShrink: 0, color: 'var(--status-warning)' }} />
+                  <span>
+                    Simulated frontend identity state. Connect FastAPI backend for live Ed25519 verification.
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -178,7 +366,7 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
               className="form-label"
               style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}
             >
-              <Wrench size={14} /> Assigned Tools &amp; Granted Permissions
+              <Wrench size={14} /> Assigned Tools &amp; Tool Authorizations
             </div>
             <div
               style={{
@@ -194,30 +382,85 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
               <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                 {agent.permissionsSummary}
               </div>
-              <div>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: 4 }}>
-                  TOOLS ({agent.assignedTools.length})
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {agent.assignedTools.map((tool) => (
-                    <span key={tool} className="badge badge-cyan">
-                      <CheckCircle2 size={11} /> {tool}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: 4 }}>
-                  PERMISSION SCOPES ({agent.requestedPermissions.length})
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {agent.requestedPermissions.map((perm) => (
-                    <span key={perm} className="badge badge-neutral">
-                      {perm}
-                    </span>
-                  ))}
-                </div>
-              </div>
+
+              {dataMode === 'api' ? (
+                toolsLoading ? (
+                  <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                    Loading tool authorization grants...
+                  </span>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {toolGrants.map((item) => {
+                      const grantStatus = item.authorization?.authorizationStatus ?? 'UNGRANTED';
+                      const isGranted = grantStatus === 'AUTHORIZED';
+                      return (
+                        <div
+                          key={item.toolId}
+                          style={{
+                            padding: '8px 10px',
+                            borderRadius: 'var(--radius-sm)',
+                            background: 'var(--bg-surface)',
+                            border: '1px solid var(--border-subtle)',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div>
+                            <div className="mono" style={{ fontWeight: 600, fontSize: '0.8rem' }}>
+                              {item.toolName}
+                            </div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                              Scope: <code className="mono">{item.requestedScope || 'none'}</code> · Grant:{' '}
+                              <strong>{grantStatus}</strong>
+                            </div>
+                          </div>
+                          {canAdminister && !isRevoked && agent.identityVerified && (
+                            isGranted ? (
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                disabled={authzBusyId === item.toolId}
+                                onClick={() => void handleRevokeTool(item)}
+                              >
+                                Revoke Grant
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn btn-success btn-sm"
+                                disabled={authzBusyId === item.toolId || !item.requestedScope}
+                                onClick={() => void handleAuthorizeTool(item)}
+                              >
+                                Authorize Tool
+                              </button>
+                            )
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
+              ) : (
+                <>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {agent.assignedTools.map((tool) => (
+                      <span key={tool} className="badge badge-cyan">
+                        <CheckCircle2 size={11} /> {tool}
+                      </span>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {agent.requestedPermissions.map((perm) => (
+                      <span key={perm} className="badge badge-neutral">
+                        {perm}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -226,11 +469,11 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
               className="form-label"
               style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}
             >
-              <Activity size={14} /> Recent Activity (Simulated)
+              <Activity size={14} /> Recent Activity
             </div>
             {agentEvents.length === 0 ? (
               <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                No recent gateway events recorded for this agent in current session.
+                No recent gateway events recorded for this agent.
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>

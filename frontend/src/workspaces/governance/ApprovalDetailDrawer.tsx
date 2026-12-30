@@ -1,6 +1,7 @@
 import React from 'react';
 import { Bot, Check, Clock, FileCheck2, ShieldAlert, X } from 'lucide-react';
 import type { AgentIdentity, ApprovalRequest, AuditRecord } from '@/types/domain';
+import { useAuth } from '@/contexts/AuthContext';
 import { formatUtcTimestamp } from '@/utils/hash';
 import { SlideDrawer } from '@/components/drawers/SlideDrawer';
 import {
@@ -31,6 +32,7 @@ export const ApprovalDetailDrawer: React.FC<ApprovalDetailDrawerProps> = ({
   onReject,
   onInspectAuditRecord,
 }) => {
+  const { dataMode, canAdminister } = useAuth();
   const matchedAgent = request ? agents.find((a) => a.id === request.agentId) ?? null : null;
   const linkedAudits = request
     ? auditRecords.filter((rec) => rec.relatedApprovalId === request.id)
@@ -44,7 +46,7 @@ export const ApprovalDetailDrawer: React.FC<ApprovalDetailDrawerProps> = ({
       subtitle={request ? `${request.id} · ${request.toolName} · ${request.agentName}` : undefined}
       footer={
         request && (
-          request.status === 'PENDING' ? (
+          request.status === 'PENDING' && (dataMode === 'demo' || canAdminister) ? (
             <>
               <button
                 type="button"
@@ -63,7 +65,9 @@ export const ApprovalDetailDrawer: React.FC<ApprovalDetailDrawerProps> = ({
             </>
           ) : (
             <button type="button" className="btn btn-secondary btn-sm" disabled>
-              Decision Finalized ({request.status})
+              {request.status === 'PENDING'
+                ? 'Read-Only Role (Admin Required)'
+                : `Decision Finalized (${request.status})`}
             </button>
           )
         )
@@ -74,7 +78,9 @@ export const ApprovalDetailDrawer: React.FC<ApprovalDetailDrawerProps> = ({
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <ApprovalStatusBadge status={request.status} />
             <SeverityBadge severity={request.riskLevel} />
-            <StatusBadge variant="info">DEMO APPROVAL GATE</StatusBadge>
+            <StatusBadge variant={dataMode === 'api' ? 'cyan' : 'info'}>
+              {dataMode === 'api' ? 'LIVE APPROVAL GATE' : 'DEMO APPROVAL GATE'}
+            </StatusBadge>
           </div>
 
           {request.status === 'EXPIRED' && (
