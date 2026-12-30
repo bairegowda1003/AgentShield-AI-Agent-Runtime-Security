@@ -3,7 +3,44 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
     <title>AgentShield | AI Agent Security & Governance Platform</title>
+    <style>
+      html,
+      html.dark {
+        background-color: #090c12;
+        color: #f3f6fa;
+      }
+      html.light {
+        background-color: #f2f5fa;
+        color: #122038;
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          var saved = window.localStorage.getItem('agentshield.theme');
+          var explicit = window.localStorage.getItem('agentshield.theme.explicit');
+          var root = document.documentElement;
+          if (saved === 'light' && explicit === '1') {
+            root.classList.remove('dark');
+            root.classList.add('light');
+            root.dataset.theme = 'light';
+            root.style.colorScheme = 'light';
+          } else {
+            if (saved === 'light' && explicit !== '1') {
+              try {
+                window.localStorage.removeItem('agentshield.theme');
+              } catch (err) {}
+            }
+            root.classList.remove('light');
+            root.classList.add('dark');
+            root.dataset.theme = 'dark';
+            root.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <meta
       name="description"
       content="Design and Development of a Runtime Security and Governance Framework for Autonomous AI Agents."

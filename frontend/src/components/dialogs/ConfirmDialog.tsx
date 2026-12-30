@@ -112,7 +112,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               <button
                 type="button"
                 className={confirmBtnClass}
-                disabled={requireNote && note.trim().length < 3}
+                disabled={requireNote && note.trim().length < 5}
                 onClick={() => onConfirm(note.trim())}
               >
                 {confirmLabel}

@@ -15,6 +15,7 @@
   --border-default: #252c36;
   --border-strong: #394452;
   --accent-primary: #f5f7fa;
+  --accent-primary-hover: #ffffff;
   --accent-secondary: #9aa6b5;
   --text-inverse: #050608;
   --logo-glow: 0 0 10px rgba(225, 239, 255, 0.32);
@@ -43,7 +44,9 @@ html.light .welcome-page {
   --border-default: #d4dce6;
   --border-strong: #aeb9c8;
   --accent-primary: #1e2633;
+  --accent-primary-hover: #10141b;
   --accent-secondary: #5c687a;
+  --text-inverse: #f5f6f8;
   --logo-glow: 0 0 6px rgba(30, 38, 51, 0.14);
 
   background:
@@ -206,6 +209,37 @@ html.light .welcome-cta-primary:hover:not(:disabled) {
 .welcome-cta-secondary:hover:not(:disabled) {
   background: var(--bg-surface-secondary);
   border-color: #9aa6b5;
+}
+
+.how-it-works-console-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: #171d26;
+  border: 1px solid #394452;
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.how-it-works-console-btn svg {
+  flex-shrink: 0;
+}
+
+.how-it-works-console-btn:hover:not(:disabled) {
+  background: #232c3b;
+  border-color: #7c899e;
+  color: #ffffff;
+}
+
+.how-it-works-console-btn:focus-visible {
+  outline: 2px solid #cbd5e1;
+  outline-offset: 2px;
+}
+
+.how-it-works-console-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 /* ==========================================================================

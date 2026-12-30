@@ -10,13 +10,39 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-const STORAGE_KEY = 'agentshield.theme';
+export const THEME_STORAGE_KEY = 'agentshield.theme';
+export const THEME_EXPLICIT_KEY = 'agentshield.theme.explicit';
+
+export function resolveInitialTheme(
+  saved: string | null,
+  explicit?: string | null
+): ThemeMode {
+  if (explicit === undefined) {
+    return saved === 'light' ? 'light' : 'dark';
+  }
+  return saved === 'light' && explicit === '1' ? 'light' : 'dark';
+}
+
+function persistExplicitTheme(mode: ThemeMode): void {
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, mode);
+    localStorage.setItem(THEME_EXPLICIT_KEY, '1');
+  } catch {
+    // Ignore storage failures in restricted contexts
+  }
+}
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved === 'light' ? 'light' : 'dark';
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      const explicit = localStorage.getItem(THEME_EXPLICIT_KEY);
+      const resolved = resolveInitialTheme(saved, explicit);
+      // Clear any stale implicit 'light' entry from prior builds so first-visit defaults stay Dark
+      if (resolved === 'dark' && saved === 'light' && explicit !== '1') {
+        localStorage.removeItem(THEME_STORAGE_KEY);
+      }
+      return resolved;
     } catch {
       return 'dark';
     }
@@ -26,15 +52,22 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const root = document.documentElement;
     root.classList.remove('dark', 'light');
     root.classList.add(theme);
-    try {
-      localStorage.setItem(STORAGE_KEY, theme);
-    } catch {
-      // Ignore storage failures in restricted contexts
-    }
+    root.dataset.theme = theme;
+    root.style.colorScheme = theme;
   }, [theme]);
 
-  const setTheme = (mode: ThemeMode) => setThemeState(mode);
-  const toggleTheme = () => setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  const setTheme = (mode: ThemeMode) => {
+    setThemeState(mode);
+    persistExplicitTheme(mode);
+  };
+
+  const toggleTheme = () => {
+    setThemeState((prev) => {
+      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
+      persistExplicitTheme(next);
+      return next;
+    });
+  };
 
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>

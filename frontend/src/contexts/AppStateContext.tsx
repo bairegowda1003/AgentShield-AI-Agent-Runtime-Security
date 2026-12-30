@@ -17,6 +17,20 @@ import type {
   ThreatTriageStatus,
   VerificationScenario,
 } from '@/types/domain';
+import type {
+  BackendAgent,
+  BackendAuditVerification,
+  BackendDatabaseHealthResponse,
+  BackendGatewayEvent,
+  BackendHealthResponse,
+  BackendMonitoringIntegrations,
+  BackendPolicy,
+  BackendPolicyDecision,
+  BackendRegisteredTool,
+  BackendRuntimeMetrics,
+  BackendThreatSummary,
+  BackendToolExecutionRecord,
+} from '@/types/backend';
 import {
   DEMO_AGENTS,
   DEMO_APPROVALS,
@@ -33,6 +47,22 @@ import {
 } from '@/services/mock/demoData';
 import { DATA_MODE } from '@/services/api/client';
 import { agentShieldApi, buildHashChainedAuditRecords } from '@/services/api/agentshieldApi';
+import { healthApi } from '@/services/api/healthApi';
+import { agentsApi } from '@/services/api/agentsApi';
+import { policiesApi } from '@/services/api/policiesApi';
+import { gatewayApi } from '@/services/api/gatewayApi';
+import { monitoringApi } from '@/services/api/monitoringApi';
+import { governanceApi } from '@/services/api/governanceApi';
+import {
+  mapBackendAgent,
+  mapBackendApproval,
+  mapBackendAuditEvent,
+  mapBackendGatewayEvent,
+  mapBackendIntegrations,
+  mapBackendPolicy,
+  mapBackendThreatRecord,
+} from '@/services/api/mappers';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   buildAuditPayloadString,
   computeSha256Hex,
@@ -40,19 +70,36 @@ import {
   verifyAuditRecordsChain,
 } from '@/utils/hash';
 
-export type EnvironmentProfile = 'Sandbox Demo' | 'Local FastAPI (Disconnected)';
+export type EnvironmentProfile = 'Sandbox Demo' | 'FastAPI Control Plane (Live)';
+
+const AUTO_REFRESH_INTERVAL_MS = 30000;
 
 interface AppStateContextValue {
   dataMode: 'demo' | 'api';
   isHydrating: boolean;
   hydrationError: string | null;
+  backendConnected: boolean;
   retryHydration: () => void;
 
   environment: EnvironmentProfile;
   setEnvironment: (env: EnvironmentProfile) => void;
   lastRefreshedAt: string;
   isRefreshing: boolean;
-  refreshDashboard: () => void;
+  refreshDashboard: () => Promise<void>;
+
+  // Live backend snapshots (populated when dataMode === 'api')
+  systemHealth: BackendHealthResponse | null;
+  databaseHealth: BackendDatabaseHealthResponse | null;
+  runtimeMetrics: BackendRuntimeMetrics | null;
+  backendAgents: BackendAgent[];
+  backendPolicies: BackendPolicy[];
+  policyDecisions: BackendPolicyDecision[];
+  registeredTools: BackendRegisteredTool[];
+  gatewayEvents: BackendGatewayEvent[];
+  threatSummary: BackendThreatSummary | null;
+  toolExecutions: BackendToolExecutionRecord[];
+  auditVerify: BackendAuditVerification | null;
+  integrationsProbe: BackendMonitoringIntegrations | null;
 
   agents: AgentIdentity[];
   addAgent: (agent: AgentIdentity) => void;
@@ -118,16 +165,33 @@ const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isApiMode = DATA_MODE === 'api';
+  const { isAuthenticated } = useAuth();
 
   const [environment, setEnvironment] = useState<EnvironmentProfile>(
-    isApiMode ? 'Local FastAPI (Disconnected)' : 'Sandbox Demo'
+    isApiMode ? 'FastAPI Control Plane (Live)' : 'Sandbox Demo'
   );
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string>(() => new Date().toISOString());
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isHydrating, setIsHydrating] = useState<boolean>(isApiMode);
   const [hydrationError, setHydrationError] = useState<string | null>(null);
-  const [hydrationAttempt, setHydrationAttempt] = useState(0);
+  const [backendConnected, setBackendConnected] = useState<boolean>(!isApiMode);
 
+  // Live API slices
+  const [systemHealth, setSystemHealth] = useState<BackendHealthResponse | null>(null);
+  const [databaseHealth, setDatabaseHealth] = useState<BackendDatabaseHealthResponse | null>(null);
+  const [runtimeMetrics, setRuntimeMetrics] = useState<BackendRuntimeMetrics | null>(null);
+  const [backendAgents, setBackendAgents] = useState<BackendAgent[]>([]);
+  const [backendPolicies, setBackendPolicies] = useState<BackendPolicy[]>([]);
+  const [policyDecisions, setPolicyDecisions] = useState<BackendPolicyDecision[]>([]);
+  const [registeredTools, setRegisteredTools] = useState<BackendRegisteredTool[]>([]);
+  const [gatewayEvents, setGatewayEvents] = useState<BackendGatewayEvent[]>([]);
+  const [threatSummary, setThreatSummary] = useState<BackendThreatSummary | null>(null);
+  const [toolExecutions, setToolExecutions] = useState<BackendToolExecutionRecord[]>([]);
+  const [auditVerify, setAuditVerify] = useState<BackendAuditVerification | null>(null);
+  const [integrationsProbe, setIntegrationsProbe] =
+    useState<BackendMonitoringIntegrations | null>(null);
+
+  // Mapped UI slices (empty in API mode until hydrated cleanly)
   const [agents, setAgents] = useState<AgentIdentity[]>(() => (isApiMode ? [] : DEMO_AGENTS));
   const [policies, setPolicies] = useState<SecurityPolicy[]>(() => (isApiMode ? [] : DEMO_POLICIES));
   const [policyHistory, setPolicyHistory] = useState<PolicyHistoryEntry[]>(() =>
@@ -141,14 +205,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [auditRecords, setAuditRecords] = useState<AuditRecord[]>([]);
   const [tamperSimulated, setTamperSimulated] = useState(false);
 
-  const [scenarios, setScenarios] = useState<VerificationScenario[]>(() =>
-    isApiMode ? [] : DEMO_VERIFICATION_SCENARIOS
-  );
-  const [historicalRuns, setHistoricalRuns] = useState<HistoricalTestRun[]>(() =>
-    isApiMode ? [] : DEMO_HISTORICAL_RUNS
-  );
-  const [baselines, setBaselines] = useState<BaselineComparisonRow[]>(() =>
-    isApiMode ? [] : ILLUSTRATIVE_BASELINE_COMPARISON
+  const [scenarios, setScenarios] = useState<VerificationScenario[]>(DEMO_VERIFICATION_SCENARIOS);
+  const [historicalRuns, setHistoricalRuns] = useState<HistoricalTestRun[]>(DEMO_HISTORICAL_RUNS);
+  const [baselines, setBaselines] = useState<BaselineComparisonRow[]>(
+    ILLUSTRATIVE_BASELINE_COMPARISON
   );
   const [integrations, setIntegrations] = useState<IntegrationConfig[]>(() =>
     isApiMode ? [] : DEMO_INTEGRATIONS
@@ -163,7 +223,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     isApiMode ? [] : DEMO_NOTIFICATIONS
   );
 
-  // Refs prevent stale closures in async sequences while keeping setState updaters strictly pure.
+  // Refs guard against overlapping fetches & stale closures
+  const isFetchingRef = useRef<boolean>(false);
   const policiesRef = useRef<SecurityPolicy[]>(policies);
   const scenariosRef = useRef<VerificationScenario[]>(scenarios);
   const integrationsRef = useRef<IntegrationConfig[]>(integrations);
@@ -176,69 +237,208 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   approvalsRef.current = approvals;
   auditRecordsRef.current = auditRecords;
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let cancelled = false;
+  const hydrateFromBackend = useCallback(
+    async (signal?: AbortSignal, initial = false) => {
+      if (!isApiMode || !isAuthenticated) return;
+      if (isFetchingRef.current) return;
+      isFetchingRef.current = true;
+      if (initial) {
+        setIsHydrating(true);
+      } else {
+        setIsRefreshing(true);
+      }
 
-    if (isApiMode) {
-      setIsHydrating(true);
-      setHydrationError(null);
-      void agentShieldApi
-        .hydrateWorkspaceState(controller.signal)
-        .then((res) => {
-          if (cancelled) return;
-          const d = res.data;
-          setAgents(d.agents);
-          setPolicies(d.policies);
-          setPolicyHistory(d.policyHistory);
-          setThreats(d.threats);
-          setEvents(d.events);
-          setApprovals(d.approvals);
-          setAuditRecords(d.auditRecords);
-          setScenarios(d.scenarios);
-          setHistoricalRuns(d.historicalRuns);
-          setBaselines(d.baselines);
-          setIntegrations(d.integrations);
-          setNotifications(d.notifications);
-          setLastRefreshedAt(new Date().toISOString());
-          setIsHydrating(false);
-        })
-        .catch((err: unknown) => {
-          if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return;
-          const message =
-            err instanceof Error ? err.message : 'Unable to reach FastAPI control plane.';
-          setHydrationError(message);
-          setIsHydrating(false);
-        });
-    } else {
+      try {
+        const [
+          healthRes,
+          dbHealthRes,
+          metricsRes,
+          agentsRes,
+          policiesRes,
+          decisionsRes,
+          toolsRes,
+          eventsRes,
+          threatSumRes,
+          execsRes,
+          approvalsRes,
+          auditEventsRes,
+          auditVerifyRes,
+          integrationsRes,
+        ] = await Promise.all([
+          healthApi.getHealth(signal),
+          healthApi.getDatabaseHealth(signal),
+          monitoringApi.getRuntimeMetrics(signal),
+          agentsApi.listAgents(signal),
+          policiesApi.listPolicies(signal),
+          policiesApi.listDecisions(100, signal),
+          gatewayApi.listRegisteredTools(signal),
+          monitoringApi.listGatewayEvents(100, signal),
+          monitoringApi.getThreatSummary(100, signal),
+          monitoringApi.listToolExecutions(100, signal),
+          governanceApi.listApprovals(100, signal),
+          governanceApi.listAuditEvents(150, signal),
+          governanceApi.verifyAuditChain(signal),
+          monitoringApi.getIntegrationsStatus(signal),
+        ]);
+
+        if (signal?.aborted) return;
+
+        const nameLookup = new Map<string, string>(agentsRes.map((a) => [a.id, a.name]));
+        const mappedAgents = agentsRes.map(mapBackendAgent);
+        const mappedPolicies = policiesRes.map(mapBackendPolicy);
+        const mappedEvents = eventsRes.map((ev) => mapBackendGatewayEvent(ev, nameLookup));
+        const mappedThreats = threatSumRes.recentFindings.map((rec) =>
+          mapBackendThreatRecord(rec, nameLookup)
+        );
+        const mappedApprovals = approvalsRes.map((apr) => mapBackendApproval(apr, nameLookup));
+        const mappedAudit = auditEventsRes.map((ev) =>
+          mapBackendAuditEvent(ev, nameLookup, auditVerifyRes.valid)
+        );
+        const mappedIntegrations = mapBackendIntegrations(integrationsRes);
+
+        const derivedNotifs: AppNotification[] = [
+          ...mappedApprovals
+            .filter((a) => a.status === 'PENDING')
+            .slice(0, 5)
+            .map((a) => ({
+              id: `notif-apr-${a.id}`,
+              title: `Approval Required: ${a.toolName}`,
+              message: `${a.agentName} requested ${a.requestedAction} on ${a.targetResource}`,
+              severity: a.riskLevel,
+              timestamp: a.timestamp,
+              read: false,
+              route: '/governance',
+            })),
+          ...mappedThreats
+            .filter((t) => t.severity === 'CRITICAL' || t.severity === 'HIGH')
+            .slice(0, 5)
+            .map((t) => ({
+              id: `notif-thr-${t.id}`,
+              title: t.title,
+              message: t.summary,
+              severity: t.severity,
+              timestamp: t.timestamp,
+              read: false,
+              route: '/threats',
+            })),
+        ];
+
+        setSystemHealth(healthRes);
+        setDatabaseHealth(dbHealthRes);
+        setRuntimeMetrics(metricsRes);
+        setBackendAgents(agentsRes);
+        setBackendPolicies(policiesRes);
+        setPolicyDecisions(decisionsRes);
+        setRegisteredTools(toolsRes);
+        setGatewayEvents(eventsRes);
+        setThreatSummary(threatSumRes);
+        setToolExecutions(execsRes);
+        setAuditVerify(auditVerifyRes);
+        setIntegrationsProbe(integrationsRes);
+
+        setAgents(mappedAgents);
+        setPolicies(mappedPolicies);
+        setPolicyHistory([]);
+        setEvents(mappedEvents);
+        setThreats(mappedThreats);
+        setApprovals(mappedApprovals);
+        setAuditRecords(mappedAudit);
+        setIntegrations(mappedIntegrations);
+        setNotifications(derivedNotifs);
+
+        setBackendConnected(true);
+        setHydrationError(null);
+        setLastRefreshedAt(new Date().toISOString());
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        const message =
+          err instanceof Error ? err.message : 'Unable to reach AgentShield FastAPI backend.';
+        setBackendConnected(false);
+        setHydrationError(message);
+      } finally {
+        isFetchingRef.current = false;
+        setIsHydrating(false);
+        setIsRefreshing(false);
+      }
+    },
+    [isApiMode, isAuthenticated]
+  );
+
+  // Initial hydration + logout reset + non-overlapping 30s auto-refresh loop
+  useEffect(() => {
+    if (!isApiMode) {
+      let cancelled = false;
       void buildHashChainedAuditRecords().then((records) => {
         if (!cancelled) setAuditRecords(records);
       });
+      return () => {
+        cancelled = true;
+      };
     }
 
+    if (!isAuthenticated) {
+      setAgents([]);
+      setPolicies([]);
+      setPolicyHistory([]);
+      setPolicyDecisions([]);
+      setRegisteredTools([]);
+      setGatewayEvents([]);
+      setThreats([]);
+      setEvents([]);
+      setApprovals([]);
+      setAuditRecords([]);
+      setIntegrations([]);
+      setNotifications([]);
+      setRuntimeMetrics(null);
+      setSystemHealth(null);
+      setDatabaseHealth(null);
+      setAuditVerify(null);
+      setIntegrationsProbe(null);
+      setHydrationError(null);
+      setIsHydrating(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    void hydrateFromBackend(controller.signal, true);
+
+    const intervalId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      void hydrateFromBackend(controller.signal, false);
+    }, AUTO_REFRESH_INTERVAL_MS);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void hydrateFromBackend(controller.signal, false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     return () => {
-      cancelled = true;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
       controller.abort();
     };
-  }, [isApiMode, hydrationAttempt]);
+  }, [isApiMode, isAuthenticated, hydrateFromBackend]);
 
   const retryHydration = useCallback(() => {
-    setHydrationAttempt((n) => n + 1);
-  }, []);
-
-  const refreshDashboard = useCallback(() => {
     if (isApiMode) {
-      setIsRefreshing(true);
-      setHydrationAttempt((n) => n + 1);
-      window.setTimeout(() => setIsRefreshing(false), 350);
+      void hydrateFromBackend(undefined, true);
+    }
+  }, [isApiMode, hydrateFromBackend]);
+
+  const refreshDashboard = useCallback(async () => {
+    if (isApiMode) {
+      await hydrateFromBackend(undefined, false);
       return;
     }
     setIsRefreshing(true);
-    window.setTimeout(() => {
-      setLastRefreshedAt(new Date().toISOString());
-      setIsRefreshing(false);
-    }, 450);
-  }, [isApiMode]);
+    await new Promise((r) => window.setTimeout(r, 350));
+    setLastRefreshedAt(new Date().toISOString());
+    setIsRefreshing(false);
+  }, [isApiMode, hydrateFromBackend]);
 
   const addAgent = useCallback((agent: AgentIdentity) => {
     setAgents((prev) => [agent, ...prev]);
@@ -288,7 +488,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const nextVersion = policy.version + 1;
     const updatedPolicy = { ...policy, version: nextVersion };
     setPolicies((prev) =>
-      prev.map((p) => (p.id === policy.id ? updatedPolicy : p)).sort((a, b) => a.priority - b.priority)
+      prev
+        .map((p) => (p.id === policy.id ? updatedPolicy : p))
+        .sort((a, b) => a.priority - b.priority)
     );
     setPolicyHistory((prev) => [
       {
@@ -318,8 +520,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         id: `ph-${Date.now()}`,
         policyId: target.id,
         policyName: target.name,
-        changeSummary: nextEnabled ? 'Policy enabled.' : 'Policy disabled.',
-        changedBy: 'Session Reviewer',
+        changeSummary: `${nextEnabled ? 'Enabled' : 'Disabled'} policy rule in session.`,
+        changedBy: 'Operator Session',
         timestamp: now,
       },
       ...hist,
@@ -328,16 +530,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const deletePolicy = useCallback((policyId: string) => {
     const target = policiesRef.current.find((p) => p.id === policyId);
+    const now = new Date().toISOString();
     setPolicies((prev) => prev.filter((p) => p.id !== policyId));
     if (target) {
-      const now = new Date().toISOString();
       setPolicyHistory((hist) => [
         {
           id: `ph-${Date.now()}`,
           policyId: target.id,
           policyName: target.name,
-          changeSummary: 'Policy removed from session demonstration registry.',
-          changedBy: 'Session Reviewer',
+          changeSummary: 'Removed policy from session.',
+          changedBy: 'Operator Session',
           timestamp: now,
         },
         ...hist,
@@ -346,34 +548,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const duplicatePolicy = useCallback((policyId: string): SecurityPolicy | null => {
-    const currentPolicies = policiesRef.current;
-    const source = currentPolicies.find((p) => p.id === policyId);
+    const source = policiesRef.current.find((p) => p.id === policyId);
     if (!source) return null;
 
     const now = new Date().toISOString();
-    const maxNum = currentPolicies.reduce((max, p) => {
-      const m = /^pol-(\d+)$/.exec(p.id);
-      return m ? Math.max(max, Number(m[1])) : max;
-    }, currentPolicies.length);
-
     const copy: SecurityPolicy = {
       ...source,
-      id: `pol-${String(maxNum + 1).padStart(3, '0')}`,
+      id: `pol-${Math.floor(100 + Math.random() * 899)}`,
       name: `${source.name} (Copy)`,
-      enabled: false,
       version: 1,
+      enabled: false,
       updatedAt: now,
-      author: 'Session Reviewer',
+      author: 'Operator Session',
     };
-
     setPolicies((prev) => [...prev, copy].sort((a, b) => a.priority - b.priority));
     setPolicyHistory((hist) => [
       {
         id: `ph-${Date.now()}`,
         policyId: copy.id,
         policyName: copy.name,
-        changeSummary: `Duplicated from ${source.id} (created disabled for review).`,
-        changedBy: 'Session Reviewer',
+        changeSummary: `Duplicated from ${source.id} (${source.name}).`,
+        changedBy: copy.author,
         timestamp: now,
       },
       ...hist,
@@ -391,7 +586,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 ...t,
                 status,
                 triagedAt: now,
-                triageNote: note !== undefined && note.trim() ? note.trim() : t.triageNote,
+                triageNote: note ?? t.triageNote,
               }
             : t
         )
@@ -401,11 +596,21 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const prependEvent = useCallback((event: SecurityEvent) => {
-    setEvents((prev) => [event, ...prev].slice(0, 30));
+    setEvents((prev) => [event, ...prev].slice(0, 50));
   }, []);
 
   const resolveApproval = useCallback(
     async (id: string, decision: 'APPROVED' | 'REJECTED', note: string) => {
+      if (isApiMode) {
+        if (decision === 'APPROVED') {
+          await governanceApi.approveRequest(id, note);
+        } else {
+          await governanceApi.denyRequest(id, note);
+        }
+        await hydrateFromBackend(undefined, false);
+        return;
+      }
+
       const target = approvalsRef.current.find((a) => a.id === id);
       if (!target || target.status !== 'PENDING') return;
 
@@ -416,7 +621,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ? {
                 ...item,
                 status: decision,
-                reviewedBy: 'Baire Gowda (Reviewer)',
+                reviewedBy: 'Demo Operator',
                 reviewedAt: now,
                 reviewerNote:
                   note || (decision === 'APPROVED' ? 'Approved in session.' : 'Rejected in session.'),
@@ -450,7 +655,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             timestamp: now,
             agentId: target.agentId,
             agentName: target.agentName,
-            eventType: decision === 'APPROVED' ? 'Approval Granted (Demo)' : 'Approval Rejected (Demo)',
+            eventType:
+              decision === 'APPROVED' ? 'Approval Granted (Demo)' : 'Approval Rejected (Demo)',
             resource: target.targetResource,
             tool: target.toolName,
             decision: auditDecision,
@@ -488,10 +694,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       auditRecordsRef.current = [...currentChain, newAuditRecord];
       setAuditRecords((prev) => [...prev, newAuditRecord]);
     },
-    []
+    [isApiMode, hydrateFromBackend]
   );
 
   const simulateAuditTamper = useCallback(() => {
+    if (isApiMode) return;
     setTamperSimulated(true);
     setAuditRecords((prev) =>
       prev.map((rec, idx) =>
@@ -503,21 +710,32 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           : rec
       )
     );
-  }, []);
+  }, [isApiMode]);
 
   const verifyAuditChain = useCallback(async () => {
+    if (isApiMode) {
+      const verify = await governanceApi.verifyAuditChain();
+      setAuditVerify(verify);
+      await hydrateFromBackend(undefined, false);
+      const firstAnom = verify.anomalies[0]?.sequenceNumber ?? null;
+      return { valid: verify.valid, brokenSequence: firstAnom };
+    }
     const result = await verifyAuditRecordsChain(auditRecordsRef.current);
     auditRecordsRef.current = result.verifiedRecords;
     setAuditRecords(result.verifiedRecords);
     return { valid: result.valid, brokenSequence: result.brokenSequence };
-  }, []);
+  }, [isApiMode, hydrateFromBackend]);
 
   const restoreAuditChain = useCallback(async () => {
+    if (isApiMode) {
+      await hydrateFromBackend(undefined, false);
+      return;
+    }
     const clean = await buildHashChainedAuditRecords();
     auditRecordsRef.current = clean;
     setAuditRecords(clean);
     setTamperSimulated(false);
-  }, []);
+  }, [isApiMode, hydrateFromBackend]);
 
   const runVerificationScenario = useCallback(
     async (
@@ -529,7 +747,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
 
       const start = performance.now();
-      await new Promise((resolve) => window.setTimeout(resolve, 520));
+      await new Promise((resolve) => window.setTimeout(resolve, 420));
       const duration = Math.max(8, Math.round(performance.now() - start));
       const now = new Date().toISOString();
 
@@ -619,25 +837,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       prev.map((item) => {
         if (item.id !== id) return item;
         const nextEnabled = !item.enabled;
-        const nextStatus = !nextEnabled
-          ? item.configured
-            ? 'DISCONNECTED'
-            : 'NOT_CONFIGURED'
-          : item.category === 'SECURITY_SERVICE'
-            ? item.id === 'int-identity'
-              ? 'DEGRADED'
-              : 'CONFIGURED_LOCAL'
-            : item.configured
-              ? 'DISCONNECTED'
-              : 'NOT_CONFIGURED';
+        const nextStatus = !nextEnabled ? 'DISCONNECTED' : item.status;
         return {
           ...item,
           enabled: nextEnabled,
           status: nextStatus,
           lastModifiedAt: now,
-          healthNote: nextEnabled
-            ? 'Enabled in frontend session demo configuration.'
-            : 'Disabled by operator in frontend session state.',
         };
       })
     );
@@ -645,84 +850,53 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const runIntegrationHealthCheck = useCallback(
     async (id: string): Promise<IntegrationConfig | null> => {
-      await new Promise((r) => window.setTimeout(r, 260));
+      if (isApiMode) {
+        const probe = await monitoringApi.getIntegrationsStatus();
+        setIntegrationsProbe(probe);
+        const mapped = mapBackendIntegrations(probe);
+        setIntegrations(mapped);
+        integrationsRef.current = mapped;
+        return mapped.find((m) => m.id === id) ?? null;
+      }
+
+      await new Promise((r) => window.setTimeout(r, 240));
       const item = integrationsRef.current.find((entry) => entry.id === id);
       if (!item) return null;
 
       const now = new Date().toISOString();
-      let nextStatus = item.status;
-      let responseTimeMs: number | null = null;
-      let healthNote = item.healthNote;
-      let diagnosticError: string | undefined;
-
-      if (!item.configured) {
-        nextStatus = 'NOT_CONFIGURED';
-        responseTimeMs = null;
-        healthNote =
-          'Missing required configuration or credentials; configure metadata first (demo).';
-        diagnosticError = 'Configuration incomplete (no live credentials or endpoint configured).';
-      } else if (!item.enabled) {
-        nextStatus = 'DISCONNECTED';
-        responseTimeMs = null;
-        healthNote = 'Integration is disabled in session state.';
-        diagnosticError = 'Disabled by operator.';
-      } else if (item.category === 'SECURITY_SERVICE') {
-        responseTimeMs = item.id === 'int-audit' ? 9 : item.id === 'int-threat' ? 19 : 13;
-        if (item.id === 'int-identity') {
-          nextStatus = 'DEGRADED';
-          healthNote =
-            'Simulated check: UI verification flow ready, but demo agent agt-06 remains unverified.';
-          diagnosticError = 'agt-06 identity status is UNVERIFIED.';
-        } else {
-          nextStatus = 'CONFIGURED_LOCAL';
-          healthNote =
-            'Simulated local UI check passed (frontend demonstration module responsive; backend PEP pending).';
-          diagnosticError = undefined;
-        }
-      } else {
-        nextStatus = 'DISCONNECTED';
-        responseTimeMs = 142;
-        healthNote =
-          'Deterministic demo probe: external service unreachable from browser until FastAPI backend is started.';
-        diagnosticError = `Simulated probe timeout reaching ${item.endpoint} (backend offline).`;
-      }
-
-      const historyEntry = {
-        id: `hh-${Date.now()}-${Math.floor(Math.random() * 90 + 10)}`,
-        timestamp: now,
-        status: nextStatus,
-        responseTimeMs,
-        summary: healthNote,
-      };
-
       const updatedSnapshot: IntegrationConfig = {
         ...item,
-        status: nextStatus,
         lastCheckedAt: now,
-        responseTimeMs,
-        healthNote,
-        diagnosticError,
-        healthHistory: [historyEntry, ...item.healthHistory].slice(0, 8),
+        healthHistory: [
+          {
+            id: `hh-${Date.now()}`,
+            timestamp: now,
+            status: item.status,
+            responseTimeMs: 12,
+            summary: item.healthNote,
+          },
+          ...item.healthHistory,
+        ].slice(0, 8),
       };
-
-      integrationsRef.current = integrationsRef.current.map((entry) =>
-        entry.id === id ? updatedSnapshot : entry
+      integrationsRef.current = integrationsRef.current.map((e) =>
+        e.id === id ? updatedSnapshot : e
       );
-      setIntegrations((prev) =>
-        prev.map((entry) => (entry.id === id ? updatedSnapshot : entry))
-      );
-
+      setIntegrations(integrationsRef.current);
       return updatedSnapshot;
     },
-    []
+    [isApiMode]
   );
 
   const runAllIntegrationHealthChecks = useCallback(async () => {
+    if (isApiMode) {
+      await hydrateFromBackend(undefined, false);
+      return;
+    }
     const queue = [...integrationsRef.current];
     for (const item of queue) {
       await runIntegrationHealthCheck(item.id);
     }
-  }, [runIntegrationHealthCheck]);
+  }, [isApiMode, hydrateFromBackend, runIntegrationHealthCheck]);
 
   const updateEnvVar = useCallback((env: DeploymentEnvKey, key: string, value: string) => {
     setEnvVarsByProfile((prev) => ({
@@ -753,7 +927,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const resetDemoSession = useCallback(() => {
     if (isApiMode) {
-      setHydrationAttempt((n) => n + 1);
+      void hydrateFromBackend(undefined, false);
       return;
     }
     setAgents(DEMO_AGENTS);
@@ -776,7 +950,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setAuditRecords(clean);
     });
     setLastRefreshedAt(new Date().toISOString());
-  }, [isApiMode]);
+  }, [isApiMode, hydrateFromBackend]);
+
+  // Silence unused import warning cleanly
+  void agentShieldApi;
 
   return (
     <AppStateContext.Provider
@@ -784,12 +961,25 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         dataMode: DATA_MODE,
         isHydrating,
         hydrationError,
+        backendConnected,
         retryHydration,
         environment,
         setEnvironment,
         lastRefreshedAt,
         isRefreshing,
         refreshDashboard,
+        systemHealth,
+        databaseHealth,
+        runtimeMetrics,
+        backendAgents,
+        backendPolicies,
+        policyDecisions,
+        registeredTools,
+        gatewayEvents,
+        threatSummary,
+        toolExecutions,
+        auditVerify,
+        integrationsProbe,
         agents,
         addAgent,
         updateAgent,
@@ -844,6 +1034,6 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
 export function useAppState(): AppStateContextValue {
   const ctx = useContext(AppStateContext);
-  if (!ctx) throw new Error('useAppState must be used within AppStateProvider');
+  if (!ctx) throw new Error('useAppState must be used inside AppStateProvider');
   return ctx;
 }

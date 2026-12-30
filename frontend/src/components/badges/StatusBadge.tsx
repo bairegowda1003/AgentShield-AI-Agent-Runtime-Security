@@ -9,6 +9,7 @@ import type {
   TestRunStatus,
   ThreatTriageStatus,
 } from '@/types/domain';
+import { DATA_MODE } from '@/services/api/client';
 
 type BadgeVariant = 'success' | 'warning' | 'critical' | 'info' | 'neutral' | 'cyan';
 
@@ -68,6 +69,13 @@ export function AgentStatusBadge({ status }: { status: AgentStatus }) {
       </StatusBadge>
     );
   }
+  if (status === 'REVOKED') {
+    return (
+      <StatusBadge variant="critical" dot>
+        REVOKED
+      </StatusBadge>
+    );
+  }
   if (status === 'PENDING_VERIFICATION') {
     return (
       <StatusBadge variant="warning" dot>
@@ -78,11 +86,12 @@ export function AgentStatusBadge({ status }: { status: AgentStatus }) {
   return <StatusBadge variant="neutral">INACTIVE</StatusBadge>;
 }
 
-export function IdentityStatusBadge({ status }: { status: AgentIdentityStatus }) {
+export function IdentityStatusBadge({ status, isDemo }: { status: AgentIdentityStatus; isDemo?: boolean }) {
+  const showDemo = isDemo ?? DATA_MODE === 'demo';
   if (status === 'VERIFIED') {
     return (
       <StatusBadge variant="success" dot>
-        VERIFIED (DEMO)
+        {showDemo ? 'VERIFIED (DEMO)' : 'VERIFIED'}
       </StatusBadge>
     );
   }
@@ -126,12 +135,13 @@ export function ApprovalStatusBadge({ status }: { status: ApprovalStatus }) {
 }
 
 export function IntegrationStatusBadge({ status }: { status: IntegrationConnectionStatus }) {
+  const demoSuffix = DATA_MODE === 'demo' ? ' (DEMO)' : '';
   const map: Record<
     IntegrationConnectionStatus,
     { variant: BadgeVariant; label: string; dot?: boolean }
   > = {
-    CONNECTED: { variant: 'success', label: 'CONNECTED (DEMO)', dot: true },
-    CONFIGURED_LOCAL: { variant: 'cyan', label: 'DEMO READY', dot: true },
+    CONNECTED: { variant: 'success', label: `CONNECTED${demoSuffix}`, dot: true },
+    CONFIGURED_LOCAL: { variant: 'cyan', label: DATA_MODE === 'demo' ? 'DEMO READY' : 'CONFIGURED', dot: true },
     DEGRADED: { variant: 'warning', label: 'DEGRADED', dot: true },
     DISCONNECTED: { variant: 'critical', label: 'DISCONNECTED' },
     DISCONNECTED_DEMO: { variant: 'neutral', label: 'DISCONNECTED' },

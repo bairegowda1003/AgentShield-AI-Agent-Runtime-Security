@@ -98,11 +98,15 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
                   value={environment}
                   onChange={(e) => setEnvironment(e.target.value as typeof environment)}
                 >
-                  <option value="Sandbox Demo">Sandbox Demo (Simulated Frontend Fixtures)</option>
-                  <option value="Local FastAPI (Disconnected)">Local FastAPI (Planned Backend)</option>
+                  <option value="FastAPI Control Plane (Live)">
+                    FastAPI Control Plane (Live)
+                  </option>
+                  <option value="Sandbox Demo">
+                    Sandbox Demo (Simulated Frontend Fixtures)
+                  </option>
                 </select>
                 <p className="form-hint" style={{ marginTop: 6 }}>
-                  Frontend foundation milestone: live security enforcement requires the upcoming FastAPI + PostgreSQL backend.
+                  Active runtime connects to the local FastAPI control plane when VITE_DATA_MODE=api.
                 </p>
               </div>
 

@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Compass,
   Layers,
+  LogOut,
   Menu,
   Moon,
   Search,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useAppState, type EnvironmentProfile } from '@/contexts/AppStateContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { WORKSPACE_ROUTES } from '@/components/navigation/workspaceMeta';
 import { SeverityBadge } from '@/components/badges/StatusBadge';
 import { formatShortTime } from '@/utils/hash';
@@ -39,7 +41,10 @@ export const Topbar: React.FC<TopbarProps> = ({
     notifications,
     markAllNotificationsRead,
     markNotificationRead,
+    backendConnected,
+    dataMode,
   } = useAppState();
+  const { operator, logout } = useAuth();
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -68,8 +73,8 @@ export const Topbar: React.FC<TopbarProps> = ({
   }, [envOpen, notifOpen, profileOpen]);
 
   const envOptions: { value: EnvironmentProfile; note: string }[] = [
-    { value: 'Sandbox Demo', note: 'Frontend simulated fixtures & SHA-256 demo' },
-    { value: 'Local FastAPI (Disconnected)', note: 'Future FastAPI + PostgreSQL integration target' },
+    { value: 'FastAPI Control Plane (Live)', note: 'Connected FastAPI + SQLite runtime security control plane' },
+    { value: 'Sandbox Demo', note: 'Frontend offline simulated mode (VITE_DATA_MODE=demo)' },
   ];
 
   return (
@@ -331,9 +336,16 @@ export const Topbar: React.FC<TopbarProps> = ({
                 transition={{ duration: 0.14 }}
               >
                 <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Baire Gowda</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
+                    {operator?.fullName || operator?.username || 'Operator'}
+                  </div>
                   <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-                    MCA Security Architect · Research Lab
+                    Role: {operator?.role || 'AUDITOR'} ·{' '}
+                    {dataMode === 'api'
+                      ? backendConnected
+                        ? 'Live Session'
+                        : 'Backend Offline'
+                      : 'Demo Session'}
                   </div>
                 </div>
                 <div style={{ padding: 6, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -370,6 +382,19 @@ export const Topbar: React.FC<TopbarProps> = ({
                   >
                     <Layers size={15} /> Environment Status
                   </button>
+                  {dataMode === 'api' && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ justifyContent: 'flex-start', color: 'var(--status-critical)' }}
+                      onClick={() => {
+                        setProfileOpen(false);
+                        void logout(false).then(() => navigate('/login'));
+                      }}
+                    >
+                      <LogOut size={15} /> Sign Out
+                    </button>
+                  )}
                 </div>
               </motion.div>
             )}

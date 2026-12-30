@@ -49,6 +49,7 @@ html.dark {
 
   --status-warning: #f5b84b;
   --status-warning-bg: rgba(245, 184, 75, 0.12);
+  --status-warning-dim: rgba(245, 184, 75, 0.12);
   --status-warning-border: rgba(245, 184, 75, 0.34);
 
   --status-critical: #f45d73;
@@ -130,6 +131,7 @@ html.light {
 
   --status-warning: #d97706;
   --status-warning-bg: rgba(217, 119, 6, 0.1);
+  --status-warning-dim: rgba(217, 119, 6, 0.1);
   --status-warning-border: rgba(217, 119, 6, 0.3);
 
   --status-critical: #dc2626;

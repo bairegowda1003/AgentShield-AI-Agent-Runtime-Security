@@ -46,15 +46,16 @@ export const AppShell: React.FC = () => {
         />
 
         <main className="page-viewport" id="main-content">
-          {dataMode === 'api' && hydrationError ? (
-            <div className="card">
+          {dataMode === 'api' && hydrationError && (
+            <div className="card" style={{ marginBottom: 16 }}>
               <ErrorState
-                title="FastAPI Control Plane Unreachable"
-                description={`${hydrationError} Verify the backend service or switch VITE_DATA_MODE=demo.`}
+                title="FastAPI Control Plane Disconnected"
+                description={`${hydrationError} Verify http://127.0.0.1:8000 is running and retry.`}
                 onRetry={retryHydration}
               />
             </div>
-          ) : dataMode === 'api' && isHydrating ? (
+          )}
+          {dataMode === 'api' && isHydrating ? (
             <div className="card">
               <TableSkeleton rows={6} />
             </div>

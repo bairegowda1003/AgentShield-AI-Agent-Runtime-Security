@@ -1,6 +1,6 @@
 export type DecisionType = 'ALLOW' | 'BLOCK' | 'REVIEW';
 export type SeverityLevel = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
-export type AgentStatus = 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'PENDING_VERIFICATION';
+export type AgentStatus = 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'PENDING_VERIFICATION' | 'REVOKED';
 export type AgentIdentityStatus = 'VERIFIED' | 'PENDING' | 'UNVERIFIED';
 export type VerificationMethod = 'SPIFFE_X509' | 'ED25519_KEY' | 'SIGNED_JWT';
 export type ThreatCategory =

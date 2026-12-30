@@ -18,6 +18,7 @@ import { motion } from 'motion/react';
 import { AgentShieldLogo } from '@/components/navigation/AgentShieldLogo';
 import { WORKSPACE_ROUTES } from '@/components/navigation/workspaceMeta';
 import { useAppState } from '@/contexts/AppStateContext';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -55,9 +56,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
   onOpenSettings,
 }) => {
-  const { environment, approvals, threats } = useAppState();
+  const { environment, approvals, threats, backendConnected, systemHealth } = useAppState();
+  const { operator, dataMode } = useAuth();
   const pendingCount = approvals.filter((a) => a.status === 'PENDING').length;
   const openThreatsCount = threats.filter((t) => t.status === 'OPEN').length;
+  const initials = (operator?.fullName || operator?.username || 'OP')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
 
   const operationsRoutes = WORKSPACE_ROUTES.filter((r) => r.group === 'OPERATIONS');
   const governanceRoutes = WORKSPACE_ROUTES.filter((r) => r.group === 'GOVERNANCE & LAB');
@@ -167,22 +174,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div
             className="sidebar-env-card"
             style={{ margin: '4px 0 2px' }}
-            title={`Environment: ${environment} (DEVELOPMENT)`}
+            title={`Environment: ${environment} (${systemHealth?.environment?.toUpperCase() || 'DEVELOPMENT'})`}
           >
-            <span className="env-dot status-dot-live" aria-hidden="true" />
+            <span
+              className={`env-dot ${backendConnected ? 'status-dot-live' : ''}`}
+              style={{ backgroundColor: backendConnected ? undefined : 'var(--status-critical)' }}
+              aria-hidden="true"
+            />
             <div className="sidebar-env-info">
-              <span className="sidebar-env-label">DEVELOPMENT</span>
+              <span className="sidebar-env-label">
+                {dataMode === 'api'
+                  ? backendConnected
+                    ? `BACKEND: ${(systemHealth?.environment || 'DEV').toUpperCase()}`
+                    : 'BACKEND DISCONNECTED'
+                  : 'DEMO SANDBOX'}
+              </span>
               <span className="sidebar-env-value">{environment}</span>
             </div>
           </div>
 
           <div className="sidebar-user-card">
             <span className="user-avatar" aria-hidden="true">
-              BG
+              {initials || 'OP'}
             </span>
             <div className="sidebar-user-meta">
-              <span className="sidebar-user-name">Baire Gowda</span>
-              <span className="sidebar-user-role">MCA Security Lead</span>
+              <span className="sidebar-user-name">
+                {operator?.fullName || operator?.username || 'Operator'}
+              </span>
+              <span className="sidebar-user-role">
+                {operator?.role || 'GUEST'}
+              </span>
             </div>
           </div>
         </div>
