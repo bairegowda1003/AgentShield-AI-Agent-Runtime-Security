@@ -11,6 +11,12 @@ from app.models.auth import (
     PepServiceCredential,
     RevokedOperatorToken,
 )
+from app.models.gateway import (
+    RegisteredTool,
+    RuntimeGatewayEvent,
+    ThreatDetectionRecord,
+    ToolExecutionRecord,
+)
 from app.models.policy import (
     PolicyAssignment,
     PolicyDecision,
@@ -30,8 +36,12 @@ __all__ = [
     "PepServiceCredential",
     "PolicyAssignment",
     "PolicyDecision",
+    "RegisteredTool",
     "RevokedOperatorToken",
+    "RuntimeGatewayEvent",
     "SecurityPolicy",
     "SystemMetadata",
+    "ThreatDetectionRecord",
     "ToolAuthorization",
+    "ToolExecutionRecord",
 ]

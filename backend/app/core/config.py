@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     pep_service_credentials_json: str | None = None
     approval_ttl_seconds: int = Field(default=900, ge=60, le=86400)
 
+    # Phase 3: Optional supplementary Ollama classification & controlled tool execution bounds
+    ollama_enabled: bool = False
+    ollama_model: str = "llama3.2:1b"
+    ollama_timeout_seconds: float = Field(default=3.0, ge=0.5, le=15.0)
+    tool_execution_timeout_seconds: float = Field(default=5.0, ge=0.5, le=30.0)
+    dlp_default_pii_action: Literal["BLOCK", "REDACT", "REVIEW"] = "REDACT"
+
     @computed_field
     @property
     def resolved_database_url(self) -> str:

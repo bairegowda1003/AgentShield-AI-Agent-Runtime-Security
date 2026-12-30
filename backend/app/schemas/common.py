@@ -232,6 +232,8 @@ class AuditEventCategory(StrEnum):
     APPROVAL_WORKFLOW = "APPROVAL_WORKFLOW"
     PEP_SECURITY = "PEP_SECURITY"
     SECURITY_CONFIG = "SECURITY_CONFIG"
+    RUNTIME_GATEWAY = "RUNTIME_GATEWAY"
+    THREAT_DETECTION = "THREAT_DETECTION"
 
 
 class AuditOutcome(StrEnum):
@@ -243,6 +245,39 @@ class AuditOutcome(StrEnum):
     APPROVED = "APPROVED"
     EXPIRED = "EXPIRED"
     CANCELLED = "CANCELLED"
+
+
+class GatewayOutcome(StrEnum):
+    ALLOWED = "ALLOWED"
+    BLOCKED = "BLOCKED"
+    REQUIRE_APPROVAL = "REQUIRE_APPROVAL"
+    EXECUTION_FAILED = "EXECUTION_FAILED"
+
+
+class ToolExecutionStatus(StrEnum):
+    SUCCESS = "SUCCESS"
+    SKIPPED = "SKIPPED"
+    FAILED = "FAILED"
+    TIMED_OUT = "TIMED_OUT"
+
+
+class DlpAction(StrEnum):
+    CLEAN = "CLEAN"
+    BLOCK = "BLOCK"
+    REDACT = "REDACT"
+    REVIEW = "REVIEW"
+
+
+class ThreatRecommendedAction(StrEnum):
+    BLOCK = "BLOCK"
+    REVIEW = "REVIEW"
+    REDACT = "REDACT"
+    MONITOR = "MONITOR"
+
+
+class DetectionSource(StrEnum):
+    DETERMINISTIC_RULES = "DETERMINISTIC_RULES"
+    OLLAMA_CLASSIFIER = "OLLAMA_CLASSIFIER"
 
 
 class DataSourceMetaSchema(CamelCaseModel):
