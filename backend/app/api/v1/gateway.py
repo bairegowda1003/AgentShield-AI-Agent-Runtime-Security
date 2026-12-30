@@ -6,6 +6,7 @@ from app.schemas.common import GatewayOutcome
 from app.schemas.gateway import (
     GatewayExecuteRequest,
     GatewayExecuteResponse,
+    MonitoringIntegrationsResponse,
     RuntimeGatewayEventResponse,
     RuntimeMetricsResponse,
     ThreatSummaryResponse,
@@ -14,9 +15,11 @@ from app.schemas.gateway import (
 from app.security.operator_auth import (
     OperatorPrincipal,
     PepPrincipal,
+    require_operator_executor,
     require_operator_reader,
     require_pep_service_auth,
 )
+from app.security.rate_limiter import enforce_pep_evaluate_rate_limit
 from app.services import gateway_service
 
 router = APIRouter(tags=["runtime-gateway-and-monitoring"])
@@ -49,6 +52,61 @@ def execute_via_gateway_endpoint(
         payload=trusted_payload,
         pep=pep,
         request_id=request_id,
+    )
+
+
+@router.post(
+    "/gateway/operator-execute",
+    response_model=GatewayExecuteResponse,
+    summary="Operator-authenticated Runtime Gateway proxy (JWT RBAC; keeps PEP credentials server-side)",
+)
+def operator_execute_via_gateway_endpoint(
+    payload: GatewayExecuteRequest,
+    request: Request,
+    operator: OperatorPrincipal = Depends(require_operator_executor),
+    db: Session = Depends(get_db),
+) -> GatewayExecuteResponse:
+    settings = request.app.state.settings
+    supplied_env = payload.context.get("request.environment")
+    if supplied_env is not None and supplied_env.lower() != settings.app_env.lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operator session cannot assert a mismatched request.environment context.",
+        )
+    enforce_pep_evaluate_rate_limit(f"op:{operator.operator_id}")
+    server_pep = PepPrincipal(
+        service_id=f"ui-operator:{operator.username}",
+        environment=settings.app_env,
+        credential_id="server-operator-proxy",
+        auth_source="OPERATOR_JWT_PROXY",
+    )
+    bound_context = dict(payload.context)
+    bound_context["request.environment"] = settings.app_env
+    trusted_payload = payload.model_copy(update={"context": bound_context})
+    request_id = getattr(request.state, "request_id", "req-untracked")
+    return gateway_service.execute_via_runtime_gateway(
+        db,
+        settings=settings,
+        payload=trusted_payload,
+        pep=server_pep,
+        request_id=request_id,
+    )
+
+
+@router.get(
+    "/monitoring/integrations",
+    response_model=MonitoringIntegrationsResponse,
+    summary="Probe live non-secret infrastructure, DB, gateway, and Ollama connectivity (RBAC reader+)",
+)
+def get_monitoring_integrations_endpoint(
+    request: Request,
+    _operator: OperatorPrincipal = Depends(require_operator_reader),
+    db: Session = Depends(get_db),
+) -> MonitoringIntegrationsResponse:
+    return gateway_service.get_integrations_probe(
+        db,
+        settings=request.app.state.settings,
+        started_at=request.app.state.started_at,
     )
 
 

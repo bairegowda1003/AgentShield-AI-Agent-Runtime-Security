@@ -138,6 +138,11 @@ require_operator_reader = require_roles(
     OperatorRole.SECURITY_ANALYST,
     OperatorRole.AUDITOR,
 )
+require_operator_executor = require_roles(
+    OperatorRole.SUPER_ADMIN,
+    OperatorRole.SECURITY_ADMIN,
+    OperatorRole.SECURITY_ANALYST,
+)
 require_operator_admin = require_roles(
     OperatorRole.SUPER_ADMIN,
     OperatorRole.SECURITY_ADMIN,

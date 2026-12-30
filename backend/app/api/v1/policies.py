@@ -21,9 +21,11 @@ from app.security.operator_auth import (
     OperatorPrincipal,
     PepPrincipal,
     require_operator_admin,
+    require_operator_executor,
     require_operator_reader,
     require_pep_service_auth,
 )
+from app.security.rate_limiter import enforce_pep_evaluate_rate_limit
 from app.services import policy_service
 
 router = APIRouter(tags=["policies"])
@@ -239,6 +241,38 @@ def evaluate_policy_endpoint(
         request_id=request_id,
         requested_by=pep.service_id,
         approval_ttl_seconds=request.app.state.settings.approval_ttl_seconds,
+    )
+
+
+@router.post(
+    "/policy/operator-evaluate",
+    response_model=PolicyEvaluationResponse,
+    summary="Evaluate deterministic policy decision via authenticated operator console (JWT RBAC)",
+)
+def operator_evaluate_policy_endpoint(
+    payload: PolicyEvaluateRequest,
+    request: Request,
+    operator: OperatorPrincipal = Depends(require_operator_executor),
+    db: Session = Depends(get_db),
+) -> PolicyEvaluationResponse:
+    settings = request.app.state.settings
+    supplied_env = payload.context.get("request.environment")
+    if supplied_env is not None and supplied_env.lower() != settings.app_env.lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operator session cannot assert a mismatched request.environment context.",
+        )
+    enforce_pep_evaluate_rate_limit(f"op-eval:{operator.operator_id}")
+    bound_context = dict(payload.context)
+    bound_context["request.environment"] = settings.app_env
+    trusted_payload = payload.model_copy(update={"context": bound_context})
+    request_id = getattr(request.state, "request_id", "req-untracked")
+    return policy_service.evaluate_agent_tool_request(
+        db,
+        trusted_payload,
+        request_id=request_id,
+        requested_by=f"ui-operator:{operator.username}",
+        approval_ttl_seconds=settings.approval_ttl_seconds,
     )
 
 

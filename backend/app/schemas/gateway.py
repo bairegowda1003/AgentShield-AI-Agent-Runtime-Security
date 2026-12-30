@@ -362,3 +362,22 @@ class ThreatSummaryResponse(CamelCaseModel):
     by_category: dict[str, int]
     by_source: dict[str, int]
     recent_findings: list[ThreatDetectionRecordResponse]
+
+
+class IntegrationProbeItemSchema(CamelCaseModel):
+    id: str
+    name: str
+    category: str
+    status: str
+    detail: str
+    endpoint_label: str
+    implemented: bool = True
+    checked_at: datetime
+
+
+class MonitoringIntegrationsResponse(CamelCaseModel):
+    environment: str
+    overall_status: str
+    services: list[IntegrationProbeItemSchema]
+    safe_posture: dict[str, str | int | float | bool]
+    checked_at: datetime

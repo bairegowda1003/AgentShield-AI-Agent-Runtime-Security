@@ -4,6 +4,7 @@ import time
 from typing import Any
 
 from fastapi import HTTPException, status
+import httpx
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -45,6 +46,8 @@ from app.schemas.gateway import (
     DlpFindingSchema,
     GatewayExecuteRequest,
     GatewayExecuteResponse,
+    IntegrationProbeItemSchema,
+    MonitoringIntegrationsResponse,
     RegisteredToolResponse,
     RuntimeGatewayEventResponse,
     RuntimeMetricsResponse,
@@ -1093,3 +1096,119 @@ def list_tool_executions(
         stmt = stmt.where(ToolExecutionRecord.tool_name == tool_name.strip().lower())
     rows = db.execute(stmt.offset(max(0, offset)).limit(max(1, min(limit, 500)))).scalars().all()
     return [ToolExecutionRecordResponse.model_validate(r) for r in rows]
+
+
+def get_integrations_probe(
+    db: Session,
+    *,
+    settings: Settings,
+    started_at: float,
+) -> MonitoringIntegrationsResponse:
+    """
+    Live non-secret infrastructure and runtime component probe.
+    Distinguishes live connected components from disabled/unreachable optional services.
+    """
+    from app.services.health_service import get_database_health, get_service_health
+
+    now = to_canonical_utc(utc_now())
+    ensure_default_demo_tools_seeded(db)
+    db.commit()
+
+    api_health = get_service_health(settings=settings, started_at=started_at)
+    db_status_code, db_health = get_database_health(db=db, settings=settings)
+
+    total_tools = int(db.execute(select(func.count(RegisteredTool.id))).scalar_one() or 0)
+    active_tools = int(
+        db.execute(
+            select(func.count(RegisteredTool.id)).where(RegisteredTool.is_active.is_(True))
+        ).scalar_one()
+        or 0
+    )
+
+    ollama_status = "NOT_CONFIGURED"
+    ollama_detail = "Disabled by backend configuration (OLLAMA_ENABLED=false); deterministic rules active."
+    if settings.ollama_enabled:
+        try:
+            resp = httpx.get(
+                f"{settings.ollama_base_url.rstrip('/')}/api/tags",
+                timeout=min(1.5, settings.ollama_timeout_seconds),
+            )
+            if resp.status_code == 200:
+                ollama_status = "CONNECTED"
+                ollama_detail = (
+                    f"Reachable local Ollama daemon (model={settings.ollama_model}, advisory only)."
+                )
+            else:
+                ollama_status = "DEGRADED"
+                ollama_detail = f"Ollama responded with HTTP {resp.status_code}; deterministic rules govern."
+        except httpx.HTTPError:
+            ollama_status = "UNREACHABLE"
+            ollama_detail = "Local Ollama daemon unreachable; deterministic threat detection remains active."
+
+    services = [
+        IntegrationProbeItemSchema(
+            id="backend-api",
+            name="AgentShield FastAPI Control Plane",
+            category="BACKEND",
+            status="CONNECTED" if api_health.status == "ok" else "DEGRADED",
+            detail=f"Running ({settings.app_env}), uptime {api_health.uptime_seconds}s.",
+            endpoint_label="/api/v1/health",
+            checked_at=now,
+        ),
+        IntegrationProbeItemSchema(
+            id="sqlite-database",
+            name="SQLite Governance Store (SQLAlchemy + Alembic)",
+            category="DATABASE",
+            status="CONNECTED" if db_status_code == 200 else "DISCONNECTED",
+            detail=f"Target: {db_health.database_target} | Latency: {db_health.latency_ms}ms",
+            endpoint_label="/api/v1/health/database",
+            checked_at=now,
+        ),
+        IntegrationProbeItemSchema(
+            id="runtime-gateway",
+            name="Runtime Security Gateway (Operator & PEP Enforcement)",
+            category="SECURITY",
+            status="CONNECTED",
+            detail="12-step runtime enforcement pipeline online (identity, grant, threat, DLP, PDP, approval).",
+            endpoint_label="/api/v1/gateway/operator-execute",
+            checked_at=now,
+        ),
+        IntegrationProbeItemSchema(
+            id="tool-registry",
+            name="Controlled Demonstration Tool Registry",
+            category="ORCHESTRATION",
+            status="CONNECTED" if active_tools > 0 else "DEGRADED",
+            detail=f"{active_tools} of {total_tools} registered allowlisted demo tools active.",
+            endpoint_label="/api/v1/tools",
+            checked_at=now,
+        ),
+        IntegrationProbeItemSchema(
+            id="ollama-local",
+            name="Local Ollama Threat Classifier (Optional Advisory)",
+            category="LLM_RUNTIME",
+            status=ollama_status,
+            detail=ollama_detail,
+            endpoint_label=settings.ollama_base_url,
+            checked_at=now,
+        ),
+    ]
+
+    return MonitoringIntegrationsResponse(
+        environment=settings.app_env,
+        overall_status="CONNECTED" if db_status_code == 200 else "DEGRADED",
+        services=services,
+        safe_posture={
+            "appEnv": settings.app_env,
+            "databaseTarget": db_health.database_target,
+            "ollamaEnabled": settings.ollama_enabled,
+            "ollamaModel": settings.ollama_model,
+            "dlpDefaultPiiAction": settings.dlp_default_pii_action,
+            "toolExecutionTimeoutSeconds": settings.tool_execution_timeout_seconds,
+            "approvalTtlSeconds": settings.approval_ttl_seconds,
+            "operatorJwtConfigured": bool(
+                settings.operator_jwt_secret and len(settings.operator_jwt_secret) >= 32
+            ),
+            "activeRegisteredTools": active_tools,
+        },
+        checked_at=now,
+    )

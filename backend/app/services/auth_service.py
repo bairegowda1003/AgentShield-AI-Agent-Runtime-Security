@@ -28,6 +28,7 @@ from app.schemas.auth import (
     PepCredentialIssuedResponse,
     PepCredentialResponse,
     PepCredentialRotateRequest,
+    _validate_strong_password,
 )
 from app.schemas.common import (
     AuditEventCategory,
@@ -404,6 +405,63 @@ def change_operator_password(
     )
     db.commit()
     logger.info("Operator rotated password id=%s", _safe_log(operator.id))
+
+
+def reset_admin_password_cli(
+    db: Session,
+    *,
+    username: str,
+    new_password: str,
+) -> OperatorResponse:
+    """
+    Securely reset an existing active SUPER_ADMIN operator's password from local CLI.
+    Preserves role/active status, increments token_version to invalidate active JWTs,
+    enforces password complexity, hashes with scrypt, and appends an audit record.
+    """
+    normalized_username = username.strip().lower()
+    if not normalized_username:
+        raise ValueError("Username cannot be blank.")
+
+    operator = db.execute(
+        select(OperatorAccount).where(OperatorAccount.username == normalized_username)
+    ).scalar_one_or_none()
+    if operator is None:
+        raise ValueError(f"Operator account '{normalized_username}' does not exist.")
+    if operator.role != OperatorRole.SUPER_ADMIN.value:
+        raise ValueError(
+            f"Operator '{normalized_username}' has role '{operator.role}'; "
+            "reset-admin-password is restricted to SUPER_ADMIN accounts."
+        )
+    if not operator.is_active:
+        raise ValueError(f"SUPER_ADMIN account '{normalized_username}' is inactive.")
+
+    validated_pw = _validate_strong_password(new_password, username=operator.username)
+    now = to_canonical_utc(utc_now())
+    operator.password_hash = hash_password(validated_pw)
+    operator.token_version += 1
+
+    append_audit_event(
+        db,
+        event_type="AUTH_ADMIN_PASSWORD_RESET",
+        event_category=AuditEventCategory.AUTHENTICATION,
+        outcome=AuditOutcome.SUCCESS,
+        actor_id=operator.id,
+        actor_type="CLI_ADMIN",
+        details={
+            "username": operator.username,
+            "role": operator.role,
+            "tokenVersion": operator.token_version,
+        },
+        occurred_at=now,
+    )
+    db.commit()
+    db.refresh(operator)
+    logger.info(
+        "Reset SUPER_ADMIN password id=%s token_version=%d",
+        _safe_log(operator.id),
+        operator.token_version,
+    )
+    return OperatorResponse.model_validate(operator)
 
 
 def get_operator(db: Session, operator_id: str) -> OperatorResponse:
