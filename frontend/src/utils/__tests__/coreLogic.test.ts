@@ -21,6 +21,14 @@ import {
 import { evaluateDemoPolicyRequest } from '@/workspaces/policy-enforcement/policyConstants';
 import { runDeterministicDetectionDemo } from '@/workspaces/threat-detection/threatConstants';
 import { validateEnvironmentVariables } from '@/workspaces/integrations/integrationsConstants';
+import {
+  mapBackendApproval,
+  mapBackendDecisionToUi,
+  mapBackendGatewayEvent,
+  mapBackendIntegrations,
+  mapBackendPolicy,
+} from '@/services/api/mappers';
+import { resolveInitialTheme } from '@/contexts/ThemeContext';
 import type { AuditRecord } from '@/types/domain';
 
 async function buildSeedChain(): Promise<AuditRecord[]> {
@@ -201,5 +209,143 @@ describe('Environment Validation & Demo Data Integrity', () => {
     assert.ok(
       rec3?.description.includes(`${passedCount} of ${DEMO_VERIFICATION_SCENARIOS.length}`)
     );
+  });
+});
+
+describe('Backend DTO Mappers (Phase 4 Integration)', () => {
+  it('maps DENY/REQUIRE_APPROVAL decisions and backend policies accurately without wildcards', () => {
+    assert.equal(mapBackendDecisionToUi('ALLOW'), 'ALLOW');
+    assert.equal(mapBackendDecisionToUi('DENY'), 'BLOCK');
+    assert.equal(mapBackendDecisionToUi('REQUIRE_APPROVAL'), 'REVIEW');
+
+    const mappedPolicy = mapBackendPolicy({
+      id: 'pol_123',
+      policyKey: 'strict-doc-policy',
+      name: 'Strict Doc Policy',
+      description: 'Allow read:docs on docs/public/ cleanly.',
+      version: 2,
+      status: 'ACTIVE',
+      priority: 10,
+      policyDefinition: {
+        schemaVersion: '1.0',
+        rules: [
+          {
+            ruleId: 'r1',
+            effect: 'DENY',
+            description: 'Deny restricted docs',
+            agents: ['alpha-agent'],
+            tools: ['doc_lookup'],
+            actions: ['READ'],
+            resources: ['docs/restricted/'],
+            scopes: ['read:docs'],
+          },
+        ],
+      },
+      createdAt: '2026-12-30T00:00:00Z',
+      updatedAt: '2026-12-30T00:00:00Z',
+    });
+    assert.equal(mappedPolicy.enabled, true);
+    assert.equal(mappedPolicy.decision, 'BLOCK');
+    assert.equal(mappedPolicy.isDemo, false);
+    assert.equal(mappedPolicy.targetAgents, 'alpha-agent');
+  });
+
+  it('maps gateway events, approvals, and live integration probes accurately', () => {
+    const names = new Map([['agt_abc', 'Alpha Agent']]);
+    const evt = mapBackendGatewayEvent(
+      {
+        id: 'gwe_1',
+        idempotencyKey: null,
+        requestId: 'req_1',
+        pepServiceId: 'ui-operator:secadmin',
+        agentId: 'agt_abc',
+        toolName: 'doc_lookup',
+        requestedAction: 'READ',
+        requestedResource: 'docs/public/guide.md',
+        requestedScope: 'read:docs',
+        outcome: 'ALLOWED',
+        reasonCode: 'RULE_ALLOW',
+        policyDecisionId: 'dec_1',
+        approvalRequestId: null,
+        threatDetected: false,
+        threatSeverity: null,
+        dlpDetected: false,
+        dlpAction: 'CLEAN',
+        executionStatus: 'SUCCESS',
+        executionDurationMs: 2.5,
+        totalDurationMs: 18.2,
+        findingsSummary: {},
+        createdAt: '2026-12-30T10:00:00Z',
+      },
+      names
+    );
+    assert.equal(evt.agentName, 'Alpha Agent');
+    assert.equal(evt.decision, 'ALLOW');
+    assert.equal(evt.isDemo, false);
+
+    const apr = mapBackendApproval(
+      {
+        id: 'apr_1',
+        agentId: 'agt_abc',
+        toolId: 'tol_1',
+        toolName: 'sim_notify',
+        requestedAction: 'SEND',
+        requestedResource: 'alerts/secops',
+        requestedScope: 'notify:alerts',
+        requestContext: {},
+        policyDecisionId: 'dec_2',
+        matchedPolicyKey: 'pol-1',
+        matchedRuleId: 'r-review',
+        reason: 'Requires human sign-off',
+        requestedBy: 'ui-operator:secadmin',
+        requestId: 'req_2',
+        status: 'DENIED',
+        expiresAt: '2026-12-30T10:30:00Z',
+        decidedBy: 'opr_1',
+        decidedByUsername: 'admin',
+        decisionReason: 'Denied by policy test',
+        decidedAt: '2026-12-30T10:05:00Z',
+        consumedByDecisionId: null,
+        consumedAt: null,
+        createdAt: '2026-12-30T10:00:00Z',
+        updatedAt: '2026-12-30T10:05:00Z',
+      },
+      names
+    );
+    assert.equal(apr.status, 'REJECTED');
+    assert.equal(apr.isDemo, false);
+
+    const integ = mapBackendIntegrations({
+      environment: 'development',
+      overallStatus: 'CONNECTED',
+      checkedAt: '2026-12-30T10:00:00Z',
+      safePosture: { ollamaEnabled: false },
+      services: [
+        {
+          id: 'ollama-local',
+          name: 'Ollama',
+          category: 'LLM_RUNTIME',
+          status: 'NOT_CONFIGURED',
+          detail: 'Disabled by backend config',
+          endpointLabel: 'http://127.0.0.1:11434',
+          implemented: true,
+          checkedAt: '2026-12-30T10:00:00Z',
+        },
+      ],
+    });
+    assert.equal(integ[0].status, 'NOT_CONFIGURED');
+    assert.equal(integ[0].configured, false);
+  });
+
+  it('defaults theme to dark everywhere while preserving explicit light choice', () => {
+    assert.equal(resolveInitialTheme(null), 'dark');
+    assert.equal(resolveInitialTheme(''), 'dark');
+    assert.equal(resolveInitialTheme('dark'), 'dark');
+    assert.equal(resolveInitialTheme('light'), 'light');
+    assert.equal(resolveInitialTheme(null, null), 'dark');
+    assert.equal(resolveInitialTheme('light', null), 'dark');
+    assert.equal(resolveInitialTheme('light', '0'), 'dark');
+    assert.equal(resolveInitialTheme('light', '1'), 'light');
+    assert.equal(resolveInitialTheme('dark', '1'), 'dark');
   });
 });

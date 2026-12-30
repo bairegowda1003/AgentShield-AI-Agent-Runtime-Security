@@ -554,3 +554,108 @@ def test_logging_redaction_and_unconfigured_auth_fail_closed(client: TestClient)
     finally:
         client.app.state.settings.operator_jwt_secret = orig_secret
 
+
+def test_cli_reset_admin_password_updates_existing_super_admin_and_invalidates_tokens(
+    client: TestClient, db_session, monkeypatch
+) -> None:
+    import app.cli as cli_mod
+    from app.models.auth import OperatorAccount
+    from sqlalchemy import func, select
+    from sqlalchemy.orm import sessionmaker
+
+    admin_body = _bootstrap_super_admin(client)
+    admin_token = _login(client, "superadmin", "Super!Admin#2026Strong")
+    assert (
+        client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {admin_token}"}).status_code
+        == 200
+    )
+
+    # Create a non-SUPER_ADMIN user to confirm reset-admin-password rejects non-SUPER_ADMIN roles
+    assert (
+        client.post(
+            "/api/v1/operators",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            json={
+                "username": "nonadmin_user",
+                "email": "nonadmin@agentshield.local",
+                "fullName": "Analyst User",
+                "password": "Analyst!User#2026Strong",
+                "role": "SECURITY_ANALYST",
+            },
+        ).status_code
+        == 201
+    )
+
+    sf = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+    monkeypatch.setattr(cli_mod, "SessionLocal", sf)
+
+    # 1. Mismatched password confirmation rejected
+    prompts = iter(["NewReset!Admin#2026A", "Mismatch!Admin#2026B"])
+    monkeypatch.setattr(cli_mod.getpass, "getpass", lambda _p="": next(prompts))
+    assert cli_mod.main(["reset-admin-password", "--username", "superadmin"]) == 1
+
+    # 2. Weak password rejected
+    weak_prompts = iter(["short", "short"])
+    monkeypatch.setattr(cli_mod.getpass, "getpass", lambda _p="": next(weak_prompts))
+    assert cli_mod.main(["reset-admin-password", "--username", "superadmin"]) == 1
+
+    # 3. Non-SUPER_ADMIN account and unknown account rejected
+    nonadmin_prompts = iter(["ValidReset!Admin#2026Strong", "ValidReset!Admin#2026Strong"])
+    monkeypatch.setattr(cli_mod.getpass, "getpass", lambda _p="": next(nonadmin_prompts))
+    assert cli_mod.main(["reset-admin-password", "--username", "nonadmin_user"]) == 1
+
+    unknown_prompts = iter(["ValidReset!Admin#2026Strong", "ValidReset!Admin#2026Strong"])
+    monkeypatch.setattr(cli_mod.getpass, "getpass", lambda _p="": next(unknown_prompts))
+    assert cli_mod.main(["reset-admin-password", "--username", "ghostadmin"]) == 1
+
+    # 4. Valid password reset updates existing SUPER_ADMIN only & increments token_version
+    ok_prompts = iter(["ValidReset!Admin#2026Strong", "ValidReset!Admin#2026Strong"])
+    monkeypatch.setattr(cli_mod.getpass, "getpass", lambda _p="": next(ok_prompts))
+    assert cli_mod.main(["reset-admin-password", "--username", "superadmin"]) == 0
+
+    with sf() as check_db:
+        admins = (
+            check_db.execute(
+                select(OperatorAccount).where(OperatorAccount.role == "SUPER_ADMIN")
+            )
+            .scalars()
+            .all()
+        )
+        assert len(admins) == 1
+        assert admins[0].id == admin_body["id"]
+        assert admins[0].is_active is True
+        assert admins[0].token_version >= 2
+
+    # Pre-reset JWT immediately fails (token_version incremented)
+    assert (
+        client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {admin_token}"}).status_code
+        == 401
+    )
+    # Old password fails, new password succeeds, and logout revokes new session
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"username": "superadmin", "password": "Super!Admin#2026Strong"},
+        ).status_code
+        == 401
+    )
+    new_login = client.post(
+        "/api/v1/auth/login",
+        json={"username": "superadmin", "password": "ValidReset!Admin#2026Strong"},
+    )
+    assert new_login.status_code == 200
+    new_tok = new_login.json()["accessToken"]
+    assert new_login.json()["operator"]["role"] == "SUPER_ADMIN"
+    assert (
+        client.post(
+            "/api/v1/auth/logout",
+            headers={"Authorization": f"Bearer {new_tok}"},
+            json={"allSessions": False},
+        ).status_code
+        == 204
+    )
+    assert (
+        client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_tok}"}).status_code
+        == 401
+    )
+

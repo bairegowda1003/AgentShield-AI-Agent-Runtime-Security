@@ -1075,3 +1075,68 @@ def test_monitoring_rbac_and_audit_chain_tamper_evidence(
     assert verify_tampered.status_code == 200
     assert verify_tampered.json()["valid"] is False
     assert len(verify_tampered.json()["anomalies"]) >= 1
+
+
+def test_operator_gateway_policy_proxy_and_integrations_probe(client: TestClient) -> None:
+    admin_hdr = _bootstrap_superadmin(client)
+    analyst_hdr = _create_operator_header(client, admin_hdr, "op_analyst", "SECURITY_ANALYST")
+    auditor_hdr = _create_operator_header(client, admin_hdr, "op_auditor2", "AUDITOR")
+    fix = _setup_gateway_fixture(client, admin_hdr, "op-proxy")
+
+    gw_payload = {
+        "agentId": fix["agent_id"],
+        "toolName": "doc_lookup",
+        "requestedAction": "READ",
+        "requestedResource": "docs/public/guide.md",
+        "requestedScope": "read:docs",
+        "toolInput": {"query": "gateway"},
+    }
+    pol_payload = {
+        "agentId": fix["agent_id"],
+        "toolId": "doc_lookup",
+        "requestedAction": "READ",
+        "requestedResource": "docs/public/guide.md",
+        "requestedScope": "read:docs",
+    }
+
+    # Unauthenticated requests blocked (401)
+    assert client.post("/api/v1/gateway/operator-execute", json=gw_payload).status_code == 401
+    assert client.post("/api/v1/policy/operator-evaluate", json=pol_payload).status_code == 401
+    assert client.get("/api/v1/monitoring/integrations").status_code == 401
+
+    # AUDITOR is read-only: 403 on mutations/executions, 200 on integrations probe
+    assert (
+        client.post("/api/v1/gateway/operator-execute", headers=auditor_hdr, json=gw_payload).status_code
+        == 403
+    )
+    assert (
+        client.post("/api/v1/policy/operator-evaluate", headers=auditor_hdr, json=pol_payload).status_code
+        == 403
+    )
+
+    integ = client.get("/api/v1/monitoring/integrations", headers=auditor_hdr)
+    assert integ.status_code == 200
+    integ_body = integ.json()
+    assert integ_body["overallStatus"] == "CONNECTED"
+    assert integ_body["safePosture"]["ollamaEnabled"] is False
+    assert "operatorJwtSecret" not in integ_body["safePosture"]
+    ollama_item = next(s for s in integ_body["services"] if s["id"] == "ollama-local")
+    assert ollama_item["status"] == "NOT_CONFIGURED"
+
+    # SECURITY_ANALYST executes cleanly without holding or sending X-PEP-Token
+    op_exec = client.post("/api/v1/gateway/operator-execute", headers=analyst_hdr, json=gw_payload)
+    assert op_exec.status_code == 200
+    assert op_exec.json()["outcome"] == "ALLOWED"
+    assert op_exec.json()["executionStatus"] == "SUCCESS"
+
+    # Environment spoofing rejected fail-closed
+    spoof = client.post(
+        "/api/v1/gateway/operator-execute",
+        headers=analyst_hdr,
+        json={**gw_payload, "context": {"request.environment": "production"}},
+    )
+    assert spoof.status_code == 403
+
+    op_eval = client.post("/api/v1/policy/operator-evaluate", headers=analyst_hdr, json=pol_payload)
+    assert op_eval.status_code == 200
+    assert op_eval.json()["decision"] == "ALLOW"

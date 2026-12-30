@@ -42,11 +42,25 @@ Migrations:
 
 ## Initial Admin Bootstrap & Running the Server
 
-Bootstrap the initial `SUPER_ADMIN` interactively (no default password is ever shipped):
+Bootstrap the initial `SUPER_ADMIN` interactively (no default password is ever shipped; password requires at least 12 characters with uppercase, lowercase, digit, and special character, and must not contain the username):
 
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m app.cli bootstrap-admin --username secadmin --email secadmin@example.com --full-name "Security Admin"
+```
+
+If an existing `SUPER_ADMIN` password needs to be reset locally (preserving the account, validating complexity, hashing via scrypt, and invalidating prior JWT sessions):
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m app.cli reset-admin-password --username secadmin
+```
+
+If generating fresh secrets manually for `backend/.env`:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -c "import secrets; print('OPERATOR_JWT_SECRET=' + secrets.token_hex(32)); print('OPERATOR_BOOTSTRAP_TOKEN=' + secrets.token_hex(32))"
 ```
 
 Start FastAPI:
@@ -70,16 +84,18 @@ cd backend
 - **Deterministic Policy Engine & Tool Governance (Phase 2C + PEP Auth):**
   - Policy CRUD/activate/deactivate/assignments & tool `authorize`/`revoke` (`SUPER_ADMIN` / `SECURITY_ADMIN`; reads RBAC reader+)
   - `POST /api/v1/policy/evaluate` (`X-PEP-Token` trusted PEP auth only; rate-limited `120/60s`; binds `request.environment`)
+  - `POST /api/v1/policy/operator-evaluate` (authenticated `SUPER_ADMIN` / `SECURITY_ADMIN` / `SECURITY_ANALYST`; keeps PEP credentials server-side for the frontend playground)
   - `GET /api/v1/policy/decisions`, `GET /api/v1/policy/decisions/{decision_id}` (RBAC reader+)
 - **Human-in-the-Loop Approvals & Tamper-Evident Audit Chain (Phase 2E):**
   - `POST /api/v1/approvals`, `POST /api/v1/approvals/{approval_id}/approve`, `POST /api/v1/approvals/{approval_id}/deny`, `POST /api/v1/approvals/{approval_id}/cancel` (`SUPER_ADMIN` / `SECURITY_ADMIN`, self-approval blocked)
   - `GET /api/v1/approvals`, `GET /api/v1/approvals/pending`, `GET /api/v1/approvals/history`, `GET /api/v1/approvals/{approval_id}` (RBAC reader+)
   - `GET /api/v1/audit/events`, `GET /api/v1/audit/events/{event_id}`, `GET /api/v1/audit/verify` (RBAC reader+)
-- **Controlled Tool Registry, Runtime Security Gateway & Monitoring (Phase 3):**
+- **Controlled Tool Registry, Runtime Security Gateway & Monitoring (Phase 3 + Phase 4 Operator Proxy):**
   - `POST /api/v1/tools`, `PATCH /api/v1/tools/{tool_id}/status` (`SUPER_ADMIN` / `SECURITY_ADMIN`; only allowlisted safe handlers in `SAFE_TOOL_HANDLERS` permitted)
   - `GET /api/v1/tools`, `GET /api/v1/tools/{tool_id}` (RBAC reader+)
   - `POST /api/v1/gateway/execute` (`X-PEP-Token` trusted PEP auth only; 12-step enforcement, DLP, deterministic threat rules, optional advisory Ollama fallback when `OLLAMA_ENABLED=true`, policy PDP, approval consumption, bounded demo tool execution)
-  - `GET /api/v1/monitoring/metrics`, `GET /api/v1/monitoring/events`, `GET /api/v1/monitoring/threats`, `GET /api/v1/monitoring/executions` (RBAC reader+; sanitized records without raw secret/PII exposure)
+  - `POST /api/v1/gateway/operator-execute` (authenticated `SUPER_ADMIN` / `SECURITY_ADMIN` / `SECURITY_ANALYST`; server-side operator proxy keeping PEP credentials out of browser storage)
+  - `GET /api/v1/monitoring/metrics`, `GET /api/v1/monitoring/events`, `GET /api/v1/monitoring/threats`, `GET /api/v1/monitoring/executions`, `GET /api/v1/monitoring/integrations` (RBAC reader+; sanitized records without raw secret/PII exposure)
 
 ## Running Tests
 
