@@ -213,7 +213,7 @@ def test_alembic_0005_upgrade_downgrade_roundtrip(tmp_path: Path, monkeypatch) -
     alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
 
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, "20261229_0005")
     with sqlite3.connect(temp_db) as conn:
         tables = {
             r[0]
@@ -232,7 +232,7 @@ def test_alembic_0005_upgrade_downgrade_roundtrip(tmp_path: Path, monkeypatch) -
         assert "approval_requests" not in tables_down
         assert "audit_events" not in tables_down
 
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, "20261229_0005")
     with sqlite3.connect(temp_db) as conn:
         assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == ("20261229_0005",)
 

@@ -1,4 +1,4 @@
-# AgentShield Backend (Phases 2A–2E)
+# AgentShield Backend (Phases 2A–3)
 
 Runtime Security and Governance Control Plane for Autonomous AI Agents.
 
@@ -38,6 +38,7 @@ Migrations:
 - `20261227_0003`: `security_policies`, `policy_assignments`, `tool_authorizations`, and `policy_decisions`
 - `20261229_0004`: `operator_accounts`, `revoked_operator_tokens`, and `pep_service_credentials`
 - `20261229_0005`: `approval_requests` and `audit_events`
+- `20261230_0006`: `registered_tools`, `runtime_gateway_events`, `threat_detection_records`, and `tool_execution_records`
 
 ## Initial Admin Bootstrap & Running the Server
 
@@ -74,6 +75,11 @@ cd backend
   - `POST /api/v1/approvals`, `POST /api/v1/approvals/{approval_id}/approve`, `POST /api/v1/approvals/{approval_id}/deny`, `POST /api/v1/approvals/{approval_id}/cancel` (`SUPER_ADMIN` / `SECURITY_ADMIN`, self-approval blocked)
   - `GET /api/v1/approvals`, `GET /api/v1/approvals/pending`, `GET /api/v1/approvals/history`, `GET /api/v1/approvals/{approval_id}` (RBAC reader+)
   - `GET /api/v1/audit/events`, `GET /api/v1/audit/events/{event_id}`, `GET /api/v1/audit/verify` (RBAC reader+)
+- **Controlled Tool Registry, Runtime Security Gateway & Monitoring (Phase 3):**
+  - `POST /api/v1/tools`, `PATCH /api/v1/tools/{tool_id}/status` (`SUPER_ADMIN` / `SECURITY_ADMIN`; only allowlisted safe handlers in `SAFE_TOOL_HANDLERS` permitted)
+  - `GET /api/v1/tools`, `GET /api/v1/tools/{tool_id}` (RBAC reader+)
+  - `POST /api/v1/gateway/execute` (`X-PEP-Token` trusted PEP auth only; 12-step enforcement, DLP, deterministic threat rules, optional advisory Ollama fallback when `OLLAMA_ENABLED=true`, policy PDP, approval consumption, bounded demo tool execution)
+  - `GET /api/v1/monitoring/metrics`, `GET /api/v1/monitoring/events`, `GET /api/v1/monitoring/threats`, `GET /api/v1/monitoring/executions` (RBAC reader+; sanitized records without raw secret/PII exposure)
 
 ## Running Tests
 
