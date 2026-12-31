@@ -61,6 +61,6 @@ export const WORKSPACE_ROUTES: WorkspaceRouteMeta[] = [
     label: 'Integrations & Environment',
     shortLabel: 'Integrations',
     group: 'GOVERNANCE & LAB',
-    description: 'Ollama, hosted LLMs, FastAPI, PostgreSQL, and tool connectors',
+    description: 'FastAPI, SQLite/SQLAlchemy, optional Ollama, and tool connectors',
   },
 ];

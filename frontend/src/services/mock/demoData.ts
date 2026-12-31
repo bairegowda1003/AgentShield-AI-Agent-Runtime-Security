@@ -1508,7 +1508,7 @@ export const DEMO_INTEGRATIONS: IntegrationConfig[] = [
     name: 'Security Gateway / Request Interception',
     category: 'SECURITY_SERVICE',
     providerType: 'Policy Enforcement Point (PEP)',
-    description: 'Central runtime interception choke point mediating 100% of agent-to-tool requests.',
+    description: 'Central runtime Policy Enforcement Point (PEP) mediating tool requests routed through AgentShield.',
     purpose: 'Prevents unchecked external tool execution by enforcing identity, policy, and threat inspection inline.',
     status: 'CONFIGURED_LOCAL',
     enabled: true,

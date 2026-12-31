@@ -20,7 +20,7 @@ const WORKSPACE_LINKS: SearchResultItem[] = [
   { id: 'ws-5', kind: 'Workspace', title: 'Agent Architecture', subtitle: '/architecture — Interactive security graph', route: '/architecture' },
   { id: 'ws-6', kind: 'Workspace', title: 'Approval & Audit Center', subtitle: '/governance — HITL approvals & SHA-256 log', route: '/governance' },
   { id: 'ws-7', kind: 'Workspace', title: 'Security Verification Lab', subtitle: '/verification — Test suite & baselines', route: '/verification' },
-  { id: 'ws-8', kind: 'Workspace', title: 'Integrations & Environment', subtitle: '/integrations — Ollama, FastAPI, PostgreSQL', route: '/integrations' },
+  { id: 'ws-8', kind: 'Workspace', title: 'Integrations & Environment', subtitle: '/integrations — FastAPI, SQLite, Ollama & connectors', route: '/integrations' },
 ];
 
 export const GlobalSearchModal: React.FC<{ open: boolean; onClose: () => void }> = ({
