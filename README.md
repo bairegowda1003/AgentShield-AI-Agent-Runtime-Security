@@ -4,128 +4,173 @@
 
 *Secure Every Agent. Govern Every Action.*
 
-AgentShield is an enterprise-grade AI cybersecurity and governance platform designed to sit as an independent control plane between autonomous AI agents and the external tools, APIs, and data stores they invoke.
-
-> **Current Milestone:** **Frontend UI Foundation & Responsive Redesign**  
-> This repository delivers the complete interactive, responsive React + TypeScript frontend across a dedicated first-visit Welcome & Workflow Walkthrough experience and all eight operational workspaces using centralized, clearly labeled demonstration data. The Python FastAPI control plane and PostgreSQL persistence layer are planned for the next development milestone.
+AgentShield is a full-stack AI cybersecurity and governance control plane built as an MCA Major Project. It acts as an independent security mediation boundary between autonomous AI agents and controlled downstream tools, enforcing cryptographic workload identity, deterministic authorization policies, threat/DLP inspection, human-in-the-loop approvals, and tamper-evident audit logging.
 
 ---
 
-## Problem Being Addressed
+## Project Implementation Boundaries (Honest Status)
 
-Autonomous AI agents invoke external tools, query databases, read untrusted external documents, and trigger state-changing APIs. Without an independent mediation layer:
-- Prompt injection (direct or indirect) can hijack an agent into calling unintended tools.
-- Over-privileged tool bindings allow lateral movement or unauthorized database access.
-- Sensitive PII or confidential records can leak through outbound emails, exports, or webhooks.
-- Unverified agent identities cannot be reliably attributed or audited.
-- High-risk actions execute without human-in-the-loop governance or tamper-evident logs.
-
-AgentShield addresses these gaps by modeling a 9-stage runtime mediation flow:
-`User Request → AI Agent → AgentShield Gateway → Policy Engine → Threat Inspection → Authorization Decision (ALLOW / BLOCK / REVIEW) → Controlled Tool Execution → Audit Logging`.
-
----
-
-## Key Features
-
-### First-Visit Welcome & Workflow Walkthrough (`/welcome`, `/how-it-works`)
-- Dedicated **Welcome Screen** shown on initial visit (`localStorage` persisted via `agentshield.welcome.completed`, revisit anytime from the Sidebar, Topbar user menu, or Settings).
-- Original SVG shield-and-network visual illustrating autonomous agents mediated by the AgentShield Gateway.
-- Primary CTA (**Enter Security Console**) to enter `/dashboard` and secondary CTA (**Explore How It Works**) leading to a 6-step runtime security workflow and tri-state decision matrix (`ALLOW` / `REVIEW` / `BLOCK`).
-
-### Eight Responsive Operational Workspaces (375px Mobile → 1440px+ Desktop)
-1. **Command Center (`/dashboard`)**
-   - Hero 9-stage **Runtime Security Mediation Topology** with traffic filters (`ALL`, `ALLOW`, `BLOCK`, `REVIEW`), SVG **Security Posture Gauge**, 5-metric telemetry ribbon, Recharts activity chart (`24H`, `7D`, `30D`), threat timeline, responsive events table/cards + drawer, agent health summary, recommendations, and an interactive **Run Security Assessment** demonstration.
-2. **Agent Identity Studio (`/agents`)**
-   - Identity Cards & Registry Table views, search/status/risk filters, cryptographic fingerprint & bound-tool inspection drawer, Zod-validated registration/editing modal, and activation toggle confirmation.
-3. **Policy Enforcement Studio (`/policies`)**
-   - Readable `IF Agent AND Tool THEN Verdict` rule cards, enable/disable switches, Zod-validated policy editor, policy change history, and a live in-browser **Policy Evaluation Simulator** with 1-click preset scenarios.
-4. **Threat Detection Studio (`/threats`)**
-   - Split Investigation Workbench on desktop and slide-over investigation drawer on tablet/mobile across 6 threat categories (Direct Prompt Injection, Indirect Prompt Injection, Unauthorized Tool Invocation, Sensitive Data Exposure, Suspicious Execution Pattern, Privilege Escalation).
-5. **Agent Architecture (`/architecture`)**
-   - Interactive React Flow (`@xyflow/react`) topology with touch drag/zoom, minimap, `ALLOW`/`BLOCK`/`REVIEW` path highlighting, 10-node Control Plane view, Agent-to-Tool graph view, and Node Inspector.
-6. **Approval & Audit Center (`/governance`)**
-   - Human-in-the-loop approval queue with mandatory confirmation rationale dialogs, plus a **Tamper-Evident Audit Explorer** featuring a visual **Hash-Chain Timeline** and table view powered by Web Crypto `SHA-256` verification (`Verify Hash Chain` and `Simulate Tamper` controls).
-7. **Security Verification Lab (`/verification`)**
-   - 8 security verification scenarios (`TEST-01` through `TEST-08`), historical session test runs, live empty-state preview, and explicitly labeled illustrative comparative baseline evaluation (`Baseline A`, `Baseline B`, `Proposed AgentShield`).
-8. **Integrations & Environment (`/integrations`)**
-   - Connection-management cards for Ollama, Hosted LLM Providers, LangGraph, FastAPI, PostgreSQL, OpenTelemetry, and Sandboxed Tool Connectors—with honest disconnected status reporting and masked secret fields.
+| Layer / Capability | Current Implementation Status | Notes |
+| --- | --- | --- |
+| **Frontend Operator Console** (`React 18`, `TypeScript`, `Vite 6`) | **Implemented** | Welcome & How-It-Works screens, Login, and 8 responsive Midnight Obsidian Dark / Enterprise Light workspaces (`375px`–`1440px+`). |
+| **Backend Control Plane** (`FastAPI`, `Python 3.12`) | **Implemented** | Versioned `/api/v1` REST API with HS256 JWT operator authentication, 4-role RBAC, PEP credential auth, and CORS protection. |
+| **Database & Migrations** (`SQLite`, `SQLAlchemy 2.0`, `Alembic`) | **Implemented (Local)** | 18 relational tables in `backend/data/agentshield.db` managed via 6 Alembic migrations (`20261225_0001` through `20261230_0006`). PostgreSQL is a future deployment option. |
+| **Agent Identity & Verification** (`Ed25519` SPKI + SHA-256 fingerprints) | **Implemented** | Single-use 256-bit challenge nonces, bounded retry lockouts, atomic replay protection, dual-signature self-rotation, and admin recovery. |
+| **Deterministic Policy Engine (PDP)** | **Implemented** | Priority-sorted rules, `DENY > REQUIRE_APPROVAL > ALLOW` precedence, canonical resource path matching, explicit tool grants, fail-closed defaults. |
+| **Runtime Security Gateway (PEP)** | **Implemented (Controlled Tools)** | 12-step enforcement pipeline (`POST /api/v1/gateway/execute` & `/gateway/operator-execute`) mediating allowlisted safe tool handlers (`doc_lookup`, `security_status`, `sample_report`, `sim_notify`). |
+| **Threat & DLP Inspection** | **Implemented (Deterministic Rules + Optional Ollama)** | Heuristic prompt-injection/argument-injection rules and regex DLP redaction/blocking. Optional local Ollama advisory triage is disabled by default (`OLLAMA_ENABLED=false`) and never authorizes tool calls. |
+| **Human Approval & Tamper-Evident Audit** | **Implemented** | Request-hash-bound `ApprovalRequest` lifecycle with TTL expiry, single-use replay prevention, and SHA-256 hash-chained `audit_events` + `/api/v1/audit/verify`. |
+| **Frontend Sandbox Demo & Flow Simulators** | **Simulated (In-Browser)** | Offline `VITE_DATA_MODE=demo` fixtures, Architecture Request Flow Simulator, and Verification Lab benchmark comparison tables (`Baseline A`, `Baseline B`, `Proposed AgentShield`). |
+| **External Orchestration & Production Hardening** | **Planned / Future Scope** | External LangGraph runtime hooks, PostgreSQL migration, Redis distributed rate limiting, container tool sandboxing, and OpenTelemetry trace export. |
 
 ---
 
-## Technology Stack
+## Architecture Overview
 
-- **UI Framework:** React 18 (`^18.3.1`), TypeScript (`^5.7.2`), Vite (`^6.0.6`)
-- **Routing:** React Router (`react-router-dom@^7.1.1`) with route-level `React.lazy` code splitting
-- **Styling:** Custom CSS architecture with Dark (`#0B121C` / `#35D6D0`) and Light (`#F2F5F9` / `#087F9D`) theme tokens, `Inter` & `JetBrains Mono` typography, mobile bottom navigation, and responsive card-table transforms
-- **Icons & Motion:** `lucide-react`, `motion` (`MotionConfig reducedMotion="user"`)
-- **Visualization & Forms:** `recharts`, `@xyflow/react`, `react-hook-form`, `zod`, `@hookform/resolvers`
+```text
+  [Operator UI / Console]          [External Caller / PEP]
+            │                                 │
+     Bearer JWT (RBAC)                 X-PEP-Token (agsp_...)
+            ▼                                 ▼
+  ┌───────────────────────────────────────────────────────────┐
+  │            AgentShield FastAPI Control Plane              │
+  │                                                           │
+  │  1. Request Context & Sanitized Validation                │
+  │  2. Ed25519 Agent Identity & Lifecycle Gate               │
+  │  3. Explicit Scoped Tool Grant Verification               │
+  │  4. Deterministic Threat + Pattern DLP Inspection         │
+  │     (Optional Ollama Advisory Only — Never Authoritative) │
+  │  5. Deterministic PDP (DENY > REQUIRE_APPROVAL > ALLOW)   │
+  │  6. Single-Use Human Approval Gate (TTL + Payload Binding)│
+  │  7. Allowlisted Safe Tool Handler Execution               │
+  │  8. SHA-256 Hash-Chained Audit Log & Metrics              │
+  └─────────────────────────────┬─────────────────────────────┘
+                                │
+                                ▼
+             [SQLite + SQLAlchemy 2.0 + Alembic]
+              (backend/data/agentshield.db, 18 tables)
+```
 
 ---
 
-## Project Structure
+## Repository Structure
 
 ```text
 AgentShield/
-├── .env.example
-├── package.json                     # Workspace root scripts forwarding to frontend
-├── docs/
-│   ├── UI_DESIGN.md
-│   ├── FRONTEND_ARCHITECTURE.md
-│   ├── COMPONENTS.md
-│   └── DEVELOPMENT_STATUS.md
-└── frontend/
-    ├── index.html
-    ├── package.json
-    ├── tsconfig.json
-    ├── vite.config.ts
-    └── src/
-        ├── app/                     # App.tsx, router.tsx, providers.tsx
-        ├── components/              # Reusable shell, mobile nav, cards, tables, drawers, dialogs
-        ├── contexts/                # ThemeContext, ToastContext, AppStateContext
-        ├── services/
-        │   ├── api/                 # Typed API client & service layer for FastAPI integration
-        │   └── mock/                # Centralized demonstration fixtures
-        ├── styles/                  # Design tokens, base, layout, component, workspace & welcome CSS
-        ├── types/                   # Shared TypeScript domain interfaces
-        ├── utils/                   # Web Crypto SHA-256 hashing, timestamp & welcome state helpers
-        └── workspaces/              # Welcome, How It Works, and all 8 security workspaces
+├── README.md
+├── package.json                 # Workspace root forwarding dev/build/typecheck to frontend
+├── backend/
+│   ├── .env.example             # Safe backend environment template
+│   ├── alembic.ini              # Alembic migration configuration
+│   ├── alembic/versions/        # 6 incremental schema migrations (0001–0006)
+│   ├── app/
+│   │   ├── api/v1/              # health, auth, pep, agents, policies, approvals, audit, tools, gateway
+│   │   ├── core/                # Pydantic settings & sensitive-data log redaction
+│   │   ├── db/                  # SQLAlchemy 2.0 engine, PRAGMA foreign_keys=ON, SessionLocal
+│   │   ├── middleware/          # Request-ID & sanitized HTTP context middleware
+│   │   ├── models/              # 18 ORM models across 7 modules
+│   │   ├── schemas/             # Pydantic v2 camelCase-aliased request/response DTOs
+│   │   ├── security/            # JWT/scrypt, RBAC, PEP auth, Ed25519, PDP, DLP, threats, rate limits
+│   │   ├── services/            # Transactional business logic & gateway orchestration
+│   │   ├── cli.py               # bootstrap-admin & reset-admin-password commands
+│   │   └── main.py              # FastAPI app factory & sanitized validation error handler
+│   ├── data/                    # Runtime SQLite DB directory (agentshield.db gitignored)
+│   └── tests/                   # 11 pytest suites (61 test cases)
+├── frontend/
+│   ├── .env.example             # Safe frontend environment template (VITE_DATA_MODE=api)
+│   ├── index.html               # Pre-paint dark theme loader
+│   ├── scripts/                 # lint-check.mjs & Node test runner
+│   └── src/
+│       ├── app/                 # App.tsx, providers.tsx, ProtectedRoute router
+│       ├── components/          # Shell, Topbar, Sidebar, DataTable, modals, drawers, badges
+│       ├── contexts/            # ThemeContext, ToastContext, AuthContext, AppStateContext
+│       ├── services/api/        # Typed HTTP client, DTO mappers & endpoint modules
+│       ├── services/mock/       # Clearly labeled offline demonstration fixtures
+│       ├── styles/              # Midnight Obsidian Dark / Light Enterprise CSS tokens & layouts
+│       ├── types/               # Frontend domain & backend DTO TypeScript interfaces
+│       └── workspaces/          # Welcome, How It Works, Login & all 8 operational workspaces
+└── docs/                        # Architecture, API, DB schema, security, verification & MCA report
 ```
 
 ---
 
-## Installation & Running Locally
+## Windows Setup & Execution Guide
 
-**Prerequisites:** Node.js 20+ (verified on Node.js `v22.13.0` and npm `10.9.2`).
+### Prerequisites
+- **OS:** Windows 11 (verified on 8 GB RAM hardware)
+- **Python:** `3.12.4` (`py -3.12`)
+- **Node.js:** `20+` (`npm.cmd`)
 
-```sh
-# Install dependencies
-npm install
+### 1. Backend Setup (FastAPI + SQLite)
 
-# Start development server (default http://localhost:5173)
-npm run dev
-
-# Run TypeScript typechecking
-npm run typecheck
-
-# Build production bundle
-npm run build
-
-# Preview production bundle locally
-npm run preview
+```powershell
+cd C:\Users\BAIRE GOWDA\Downloads\AgentShield\backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
 ```
 
-On Windows PowerShell, use `npm.cmd` if execution policy restricts `npm`.
+Generate strong secrets (`>= 32` characters) and add `OPERATOR_JWT_SECRET` (and optionally `OPERATOR_BOOTSTRAP_TOKEN`) to `backend\.env`:
+
+```powershell
+.\.venv\Scripts\python.exe -c "import secrets; print('OPERATOR_JWT_SECRET=' + secrets.token_hex(32)); print('OPERATOR_BOOTSTRAP_TOKEN=' + secrets.token_hex(32))"
+```
+
+Apply SQLite database migrations and create the initial `SUPER_ADMIN` interactively:
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m app.cli bootstrap-admin --username secadmin --email secadmin@example.com --full-name "Security Admin"
+```
+
+*(If an existing `SUPER_ADMIN` password needs resetting later, run `.\.venv\Scripts\python.exe -m app.cli reset-admin-password --username secadmin`.)*
+
+Start the backend server:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+### 2. Frontend Setup (React + Vite)
+
+```powershell
+cd C:\Users\BAIRE GOWDA\Downloads\AgentShield\frontend
+Copy-Item .env.example .env
+npm.cmd install
+npm.cmd run dev
+```
+
+Open `http://localhost:5173`, navigate from the Welcome screen (`Enter Security Console`), and sign in at `/login` with your bootstrapped operator account.
+
+*(To inspect UI-only offline fixtures without starting the backend, set `VITE_DATA_MODE=demo` in `frontend\.env`.)*
+
+### 3. Running Verification Suites
+
+```powershell
+# Backend tests (from repo root)
+cd C:\Users\BAIRE GOWDA\Downloads\AgentShield
+backend\.venv\Scripts\python.exe -m pytest backend\tests -q
+
+# Check current Alembic revision (from backend\)
+cd C:\Users\BAIRE GOWDA\Downloads\AgentShield\backend
+.\.venv\Scripts\python.exe -m alembic current
+
+# Frontend lint, unit tests, and production build (from frontend\)
+cd C:\Users\BAIRE GOWDA\Downloads\AgentShield\frontend
+npm.cmd run lint
+npm.cmd run test
+npm.cmd run build
+```
 
 ---
 
-## Current Implementation Status & Known Limitations
+## Documentation Index
 
-- **Implemented:** Dedicated first-visit Welcome & How It Works screens, responsive dark/light design system (`375px`–`1440px+`), mobile bottom bar & slide-out drawer, responsive table-to-card transforms, global search (`Ctrl+K`), notification center, all 8 interactive workspaces, Zod form validation, client-side policy simulator, and browser-based SHA-256 hash-chain demonstration.
-- **Not Yet Implemented (Planned Next Milestone):** Python FastAPI backend (`VITE_API_TARGET=http://127.0.0.1:8000`), PostgreSQL storage, live LangGraph / Ollama tool interception proxy, and empirical evaluation benchmark execution.
-- **Data Disclaimer:** All metrics, threats, agent telemetry, and baseline comparison numbers displayed in `Sandbox Demo` mode are demonstration fixtures, clearly labeled in the UI.
-
----
-
-## Planned Backend Integration
-
-The frontend isolates data access inside `frontend/src/services/api/agentshieldApi.ts` and `frontend/src/services/api/client.ts`. Setting `VITE_DATA_MODE=api` in `frontend/.env.local` switches service calls from demonstration fixtures to REST endpoints under `/api/v1` proxied to FastAPI via Vite.
+- [System Architecture](docs/SYSTEM_ARCHITECTURE.md)
+- [Backend API Reference](docs/BACKEND_API_REFERENCE.md)
+- [Database Schema](docs/DATABASE_SCHEMA.md)
+- [Security Controls & Threat Model](docs/SECURITY_CONTROLS_AND_THREAT_MODEL.md)
+- [Testing & Verification Report](docs/TESTING_AND_VERIFICATION_REPORT.md)
+- [Known Limitations & Future Enhancements](docs/KNOWN_LIMITATIONS_AND_FUTURE_WORK.md)
+- [Final MCA Major Project Report](docs/MCA_MAJOR_PROJECT_REPORT.md)
