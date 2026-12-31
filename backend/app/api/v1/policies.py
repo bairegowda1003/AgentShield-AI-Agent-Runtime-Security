@@ -32,7 +32,7 @@ router = APIRouter(tags=["policies"])
 
 
 # ---------------------------------------------------------------------------
-# Policy Management (fail-closed 501 until Operator Authentication/RBAC)
+# Policy Management (RBAC-protected via require_operator_admin / reader)
 # ---------------------------------------------------------------------------
 
 

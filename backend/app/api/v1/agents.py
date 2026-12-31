@@ -146,7 +146,7 @@ def rotate_key_endpoint(
 @router.post(
     "/{agent_id}/recovery-rotate-key",
     response_model=AgentResponse,
-    summary="Admin-authorized lost-key recovery rotation (501 until Operator Auth RBAC)",
+    summary="Admin-authorized lost-key recovery rotation (SUPER_ADMIN / SECURITY_ADMIN)",
 )
 def recovery_rotate_key_endpoint(
     agent_id: str,
@@ -166,7 +166,7 @@ def recovery_rotate_key_endpoint(
 @router.post(
     "/{agent_id}/suspend",
     response_model=AgentResponse,
-    summary="Admin-authorized agent suspension (501 until Operator Auth RBAC)",
+    summary="Admin-authorized agent suspension (SUPER_ADMIN / SECURITY_ADMIN)",
 )
 def suspend_agent_endpoint(
     agent_id: str,
@@ -185,7 +185,7 @@ def suspend_agent_endpoint(
 @router.post(
     "/{agent_id}/activate",
     response_model=AgentResponse,
-    summary="Admin-authorized reactivation of verified suspended agent (501 until Operator Auth RBAC)",
+    summary="Admin-authorized reactivation of verified suspended agent (SUPER_ADMIN / SECURITY_ADMIN)",
 )
 def activate_agent_endpoint(
     agent_id: str,
@@ -204,7 +204,7 @@ def activate_agent_endpoint(
 @router.post(
     "/{agent_id}/revoke",
     response_model=AgentResponse,
-    summary="Admin-authorized terminal revocation (501 until Operator Auth RBAC)",
+    summary="Admin-authorized terminal revocation (SUPER_ADMIN / SECURITY_ADMIN)",
 )
 def revoke_agent_endpoint(
     agent_id: str,
