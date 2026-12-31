@@ -57,7 +57,7 @@ export function buildVerificationReportMarkdown(params: {
     '- Environment Mode: Frontend UI Demonstration (Non-Executing Simulation)',
     `- Test Suite Summary: PASS=${passCount}, FAIL=${failCount}, UNKNOWN/NOT_RUN=${unknownCount}, Total=${params.scenarios.length}`,
     '',
-    '> **Important Disclaimer:** All metrics, test executions, and comparative baselines in this report reflect illustrative frontend demonstration fixtures. Empirical research measurements will be captured once Python FastAPI, PostgreSQL, LangGraph, and Ollama evaluation harnesses are executed.',
+    '> **Important Disclaimer:** The benchmark table and scripted scenarios reflect illustrative frontend demonstration fixtures unless executed via the Live Backend Security Probes panel against the local FastAPI + SQLite control plane. External LangGraph and PostgreSQL production harnesses are future work.',
     '',
     '## Security Test Scenarios',
     '',

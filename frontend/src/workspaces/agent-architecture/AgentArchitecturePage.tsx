@@ -147,8 +147,8 @@ export const AgentArchitecturePage: React.FC = () => {
       </div>
 
       <DemoBanner
-        tag="DETERMINISTIC ARCHITECTURE VIEW"
-        message="This interactive React Flow blueprint and Request Flow Simulator model AgentShield's security enforcement architecture in the browser. Backend services (FastAPI, PostgreSQL, LangGraph, Ollama, OpenTelemetry) are prepared for integration."
+        tag="ARCHITECTURE & FLOW SIMULATOR"
+        message="This interactive React Flow blueprint models AgentShield's implemented FastAPI + SQLite/SQLAlchemy security boundary alongside deterministic in-browser Flow Simulator scenarios. External LangGraph orchestration, PostgreSQL migration, and OpenTelemetry export are future deployment extensions."
       />
 
       {/* Controlled Request Flow Simulator */}

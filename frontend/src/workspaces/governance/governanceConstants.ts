@@ -16,7 +16,7 @@ export const HITL_GOVERNANCE_STAGES: GovernanceWorkflowStage[] = [
     step: 2,
     title: 'Security Gateway',
     actor: 'AgentShield PEP',
-    summary: 'Intercepts 100% of external calls before any downstream connector is reached.',
+    summary: 'Evaluates tool calls routed through the AgentShield PEP boundary before any registered connector is invoked.',
   },
   {
     step: 3,
