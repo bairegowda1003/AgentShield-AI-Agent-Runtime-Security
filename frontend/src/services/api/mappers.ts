@@ -2,6 +2,7 @@ import type {
   BackendAgent,
   BackendApprovalRequest,
   BackendAuditEvent,
+  BackendDatabaseHealthResponse,
   BackendGatewayEvent,
   BackendMonitoringIntegrations,
   BackendPolicy,
@@ -21,6 +22,13 @@ import type {
   ThreatCategory,
   ThreatDetection,
 } from '@/types/domain';
+
+export function isBackendDatabaseConnected(
+  dbHealth: BackendDatabaseHealthResponse | null | undefined
+): boolean {
+  if (!dbHealth) return false;
+  return dbHealth.connected === true && dbHealth.status === 'connected';
+}
 
 export function mapBackendDecisionToUi(decision: string): DecisionType {
   const norm = decision.toUpperCase();

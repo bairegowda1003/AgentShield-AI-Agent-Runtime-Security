@@ -36,12 +36,14 @@ export interface BackendHealthResponse {
 }
 
 export interface BackendDatabaseHealthResponse {
-  status: string;
+  status: 'connected' | 'error' | string;
+  connected: boolean;
   dialect: string;
   databaseTarget: string;
-  latencyMs: number;
-  tablesCount: number;
   alembicRevision: string | null;
+  tablesReady: string[];
+  latencyMs: number | null;
+  detail: string;
   timestamp: string;
 }
 
