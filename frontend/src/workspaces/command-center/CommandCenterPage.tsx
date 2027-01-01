@@ -33,6 +33,7 @@ import {
   DEMO_ACTIVITY_7D,
 } from '@/services/mock/demoData';
 import type { DecisionType, SecurityEvent, SeverityLevel } from '@/types/domain';
+import { isBackendDatabaseConnected } from '@/services/api/mappers';
 import { formatShortTime, formatUtcTimestamp } from '@/utils/hash';
 import { DemoBanner } from '@/components/feedback/DemoBanner';
 import { MetricCard } from '@/components/cards/MetricCard';
@@ -83,6 +84,8 @@ export const CommandCenterPage: React.FC = () => {
   const [assessmentRunning, setAssessmentRunning] = useState(false);
   const [assessmentStep, setAssessmentStep] = useState<number | null>(null);
 
+  const dbConnected = isBackendDatabaseConnected(databaseHealth);
+
   const metrics = useMemo(() => {
     const registeredAgents = agents.length;
     const activeAgents = agents.filter((a) => a.status === 'ACTIVE').length;
@@ -95,7 +98,7 @@ export const CommandCenterPage: React.FC = () => {
       const activeThreats = threats.length;
       const pendingApprovals = runtimeMetrics?.pendingApprovalsCount ?? approvals.filter((a) => a.status === 'PENDING').length;
       const auditPenalty = auditVerify && !auditVerify.valid ? 25 : 0;
-      const dbPenalty = databaseHealth?.status === 'ok' ? 0 : 20;
+      const dbPenalty = dbConnected ? 0 : 20;
       const postureScore = Math.max(
         35,
         Math.round(95 - Math.min(20, activeThreats * 2) - auditPenalty - dbPenalty)
@@ -139,7 +142,7 @@ export const CommandCenterPage: React.FC = () => {
       pendingApprovals,
       postureScore,
     };
-  }, [dataMode, runtimeMetrics, databaseHealth, auditVerify, agents, threats, approvals, tamperSimulated]);
+  }, [dataMode, runtimeMetrics, dbConnected, auditVerify, agents, threats, approvals, tamperSimulated]);
 
   const activityData = useMemo(() => {
     if (dataMode === 'demo') {
@@ -465,7 +468,7 @@ export const CommandCenterPage: React.FC = () => {
           label="Controlled Tools"
           value={dataMode === 'api' ? (runtimeMetrics?.activeToolsCount ?? registeredTools.length) : metrics.activeAgents}
           subtitle={dataMode === 'api' ? `${runtimeMetrics?.registeredToolsCount ?? registeredTools.length} registered in catalog` : 'Operational right now'}
-          trend={databaseHealth?.status === 'ok' ? 'DB healthy' : 'demo'}
+          trend={dataMode === 'api' ? (dbConnected ? 'DB healthy' : 'DB offline') : 'demo'}
           trendTone="positive"
           icon={CheckCircle2}
           tone="success"
@@ -554,8 +557,8 @@ export const CommandCenterPage: React.FC = () => {
               </div>
               <div className="posture-check-row">
                 <span style={{ color: 'var(--text-secondary)' }}>Database connectivity</span>
-                <StatusBadge variant={dataMode === 'api' ? (databaseHealth?.status === 'ok' ? 'success' : 'critical') : 'info'}>
-                  {dataMode === 'api' ? (databaseHealth?.status === 'ok' ? 'SQLite Connected' : 'Disconnected') : 'Demo Mode'}
+                <StatusBadge variant={dataMode === 'api' ? (dbConnected ? 'success' : 'critical') : 'info'}>
+                  {dataMode === 'api' ? (dbConnected ? 'SQLite Connected' : 'Disconnected') : 'Demo Mode'}
                 </StatusBadge>
               </div>
               <div className="posture-check-row">

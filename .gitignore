@@ -16,3 +16,5 @@ dist
 *.tsbuildinfo
 frontend/vite.config.d.ts
 .DS_Store
+
+backend/agent_private.pem
