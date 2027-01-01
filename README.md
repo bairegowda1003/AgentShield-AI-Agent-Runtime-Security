@@ -137,39 +137,116 @@ See [Database Schema Reference](docs/technical-reference/DATABASE_SCHEMA.md) for
 
 ## 8. Application Screenshots
 
-### Welcome Page & Security Command Center
+### Welcome Page (`/welcome`)
 
-| Welcome Page (`/welcome`) | Security Command Center (`/dashboard`) |
+![Welcome Page](docs/screenshots/01-welcome-page.png)
+
+<details>
+<summary><strong>View More Screenshots</strong></summary>
+
+### Security Command Center & Agent Identity Studio
+
+| Security Command Center (`/dashboard`) | Agent Identity Studio (`/agents`) |
 | :---: | :---: |
-| ![Welcome Page](docs/screenshots/01-welcome-page.png) | ![Security Command Center](docs/screenshots/02-command-center.png) |
+| ![Security Command Center](docs/screenshots/02-command-center.png) | ![Agent Identity Studio](docs/screenshots/03-agent-identity.png) |
 
-### Agent Identity & Policy Enforcement Studios
+### Policy Enforcement & Threat Detection Studios
 
-| Agent Identity Studio (`/agents`) | Policy Enforcement Studio (`/policies`) |
+| Policy Enforcement Studio (`/policies`) | Threat Detection Studio (`/threats`) |
 | :---: | :---: |
-| ![Agent Identity Studio](docs/screenshots/03-agent-identity.png) | ![Policy Enforcement Studio](docs/screenshots/04-policy-studio.png) |
+| ![Policy Enforcement Studio](docs/screenshots/04-policy-studio.png) | ![Threat Detection Studio](docs/screenshots/05-threat-detection.png) |
 
-### Threat Detection & Agent Architecture Overview
+### Agent Architecture Views
 
-| Threat Detection Studio (`/threats`) | Agent Architecture – Flow Simulator (`/architecture`) |
+| Agent Architecture – Flow Simulator (`/architecture`) | Agent Architecture – 6-Layer Graph (`/architecture`) |
 | :---: | :---: |
-| ![Threat Detection Studio](docs/screenshots/05-threat-detection.png) | ![Agent Architecture Overview](docs/screenshots/06-architecture-overview.png) |
+| ![Agent Architecture Overview](docs/screenshots/06-architecture-overview.png) | ![Agent Architecture Graph](docs/screenshots/07-architecture-detail.png) |
 
-### Interactive 6-Layer Architecture & Approval/Audit Center
+### Governance, Verification Lab & Integrations
 
-| Agent Architecture – 6-Layer Graph (`/architecture`) | Approval & Audit Center (`/governance`) |
+| Approval & Audit Center (`/governance`) | Security Verification Lab (`/verification`) |
 | :---: | :---: |
-| ![Agent Architecture Graph](docs/screenshots/07-architecture-detail.png) | ![Approval & Audit Center](docs/screenshots/08-approval-audit.png) |
+| ![Approval & Audit Center](docs/screenshots/08-approval-audit.png) | ![Security Verification Lab](docs/screenshots/09-verification-lab.png) |
 
-### Security Verification Lab & Integrations
+### Integrations & Environment (`/integrations`)
 
-| Security Verification Lab (`/verification`) | Integrations & Environment (`/integrations`) |
-| :---: | :---: |
-| ![Security Verification Lab](docs/screenshots/09-verification-lab.png) | ![Integrations & Environment](docs/screenshots/10-integrations.png) |
+![Integrations & Environment](docs/screenshots/10-integrations.png)
+
+</details>
 
 ---
 
-## 9. Installation & Setup Instructions (Windows)
+## 9. System Architecture
+
+AgentShield enforces a fail-closed, five-layer architecture separating the React browser console, FastAPI control plane, runtime enforcement pipeline, HITL approval & safe execution, and SQLite audit persistence:
+
+```mermaid
+flowchart TB
+    classDef navyNode fill:#11223B,stroke:#14F1D9,stroke-width:1.5px,color:#F1F5F9
+    classDef coreNode fill:#132948,stroke:#14F1D9,stroke-width:2.5px,color:#F1F5F9
+    classDef authNode fill:#11223B,stroke:#A78BFA,stroke-width:1.5px,color:#F1F5F9
+    classDef guardNode fill:#11223B,stroke:#FBBF24,stroke-width:1.5px,color:#F1F5F9
+    classDef allowNode fill:#11223B,stroke:#34D399,stroke-width:1.5px,color:#F1F5F9
+
+    subgraph L1["1. User & Presentation Layer"]
+        direction LR
+        USR["User / Security Administrator & AI Agent"]:::navyNode
+        UI["React + TypeScript Frontend"]:::navyNode
+        MON["Security Monitoring and Dashboard"]:::navyNode
+        USR -->|"Interactive Action"| UI
+        UI -->|"Live Telemetry Views"| MON
+    end
+
+    subgraph L2["2. FastAPI API, Auth & Agent Identity Layer"]
+        direction LR
+        API["FastAPI Backend and REST API (/api/v1)"]:::navyNode
+        AUTH["Authentication and RBAC (scrypt, JWT, X-PEP-Token)"]:::authNode
+        ID["Agent Identity and Ed25519 Verification"]:::navyNode
+        API -->|"Token & Role Check"| AUTH
+        AUTH -->|"Verify Key & Lifecycle"| ID
+    end
+
+    subgraph L3["3. Runtime Security Gateway, Policy, Threat & DLP Layer"]
+        direction LR
+        GW["Runtime Security Gateway (12-Step Mediator)"]:::coreNode
+        PEP["Policy Enforcement Point (PEP)"]:::navyNode
+        PDP["Policy Engine (DENY > REVIEW > ALLOW)"]:::allowNode
+        THR["Threat Detection and Prompt Injection Detection"]:::guardNode
+        DLP["Sensitive Data Detection and Redaction"]:::guardNode
+        GW -->|"Active Grant Check"| PEP
+        PEP -->|"Rule Evaluation"| PDP
+        PDP -->|"Payload Scan"| THR
+        THR -->|"Secret & PII Check"| DLP
+    end
+
+    subgraph L4["4. Governance & Safe Execution Layer"]
+        direction LR
+        HITL["Human Approval Workflow (SHA-256 Bound)"]:::guardNode
+        TOOLS["Safe Tool Registry and Execution"]:::allowNode
+        HITL -->|"Approved Once"| TOOLS
+    end
+
+    subgraph L5["5. Audit Logging & Persistence Layer"]
+        direction LR
+        AUD["Tamper-Evident Audit Logging (SHA-256 Chain)"]:::navyNode
+        DB["SQLite Database (SQLAlchemy 2.0 + 18 Tables)"]:::authNode
+        AUD -->|"ORM Append-Only Commit"| DB
+    end
+
+    UI -->|"HTTPS + JWT Bearer"| API
+    ID -->|"X-PEP-Token / Operator Context"| GW
+    DLP -->|"REQUIRE_APPROVAL"| HITL
+    DLP -->|"ALLOW & Clean"| TOOLS
+    HITL -->|"Decision Record"| AUD
+    TOOLS -->|"Execution Record"| AUD
+    DB -->|"Metrics, Events & Health"| MON
+```
+
+![AgentShield System Architecture Diagram](docs/diagrams/system_architecture.png)
+
+---
+
+## 10. Installation & Setup Instructions (Windows)
 
 ### Prerequisites
 - **Python 3.12+** (`py -3.12 --version`)
@@ -203,7 +280,7 @@ Copy-Item .env.example .env
 
 ---
 
-## 10. Backend & Frontend Execution Commands
+## 11. Backend & Frontend Execution Commands
 
 Run each component in its own PowerShell terminal from the repository root:
 
@@ -229,7 +306,7 @@ npm.cmd run dev
 
 ---
 
-## 11. Testing Instructions
+## 12. Testing Instructions
 
 **Backend Pytest Suite & Alembic Check:**
 ```powershell
@@ -248,7 +325,7 @@ npm.cmd run build
 
 ---
 
-## 12. Security Features
+## 13. Security Features
 
 - **Fail-Closed Identity & Authorization Boundaries:** Unverified, suspended, revoked, or grant-less agents cannot execute tools.
 - **Canonical Resource Path Protection:** Rejects `./`, `//`, trailing `/.`, and `..` traversal attempts across schemas and policy evaluation.
@@ -258,7 +335,7 @@ npm.cmd run build
 
 ---
 
-## 13. Current Limitations
+## 14. Current Limitations
 
 - **Single-Host SQLite Persistence:** Local deployment uses SQLite (`PRAGMA foreign_keys=ON`); multi-worker clustered scale targets PostgreSQL 16.
 - **In-Process Rate Limiting:** Sliding-window buckets run in single-process Python memory rather than distributed Redis.
@@ -267,7 +344,7 @@ npm.cmd run build
 
 ---
 
-## 14. Future Scope
+## 15. Future Scope
 
 - Migrate persistence and caching to **PostgreSQL 16** and **Redis** for horizontal FastAPI scaling.
 - Release an **Agent SDK / LangGraph middleware hook** to mediate real external autonomous workflows out of the box.
