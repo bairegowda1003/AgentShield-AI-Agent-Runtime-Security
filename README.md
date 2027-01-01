@@ -40,28 +40,7 @@ Conventional AI agent prototypes often share static environment credentials acro
 
 ---
 
-## 4. System Architecture Diagram
-
-AgentShield mediates requests along an explicit fail-closed pipeline (`User / AI Agent → React Frontend → FastAPI Backend → Runtime Security Gateway → Identity Verification → Policy Engine → Threat Detection / DLP → Approval Workflow → Tool Execution → Audit Logging → SQLite Database`):
-
-![AgentShield Complete System Architecture & Request Flow](docs/diagrams/system_architecture.png)
-
----
-
-## 5. Backend Architecture Diagram
-
-Inside `backend/app/`, fast API routing, RBAC/PEP checks, Ed25519 identity validation, PDP rule evaluation, threat/DLP scanners, HITL approval state, SHA-256 audit chaining, and SQLAlchemy 2.0 + SQLite persistence remain modularly separated:
-
-![AgentShield Backend Architecture & Control-Plane Modules](docs/diagrams/backend_architecture.png)
-
-Architecture reference documents:
-- [System Architecture Reference](docs/architecture/SYSTEM_ARCHITECTURE.md)
-- [Frontend Architecture](docs/architecture/FRONTEND_ARCHITECTURE.md)
-- [Backend Architecture Assessment](docs/architecture/BACKEND_ARCHITECTURE_ASSESSMENT.md)
-
----
-
-## 6. Technology Stack
+## 4. Technology Stack
 
 | Layer | Technologies | Role in AgentShield |
 | :--- | :--- | :--- |
@@ -71,70 +50,77 @@ Architecture reference documents:
 | **Cryptography & Auth** | PyCA `cryptography` (Ed25519 SPKI), `hashlib.scrypt`, HS256 JWT | Agent challenge-response identity, operator RBAC, PEP tokens |
 | **Database & ORM** | SQLite (`backend/data/agentshield.db`), SQLAlchemy 2.0, Alembic | 18 normalized relational tables across 6 Alembic migrations |
 | **Optional Local Advisor** | Ollama HTTP API (`OLLAMA_ENABLED=false`) | Optional non-authoritative risk triage only |
-| **Testing & Quality** | Pytest 8.4, Node test runner, TypeScript `tsc`, static lint | 62 backend tests, 12 frontend unit tests, clean production builds |
+| **Testing & Quality** | Pytest, Node test runner, TypeScript `tsc`, static lint | Automated backend pytest suite, frontend unit tests, static hygiene lint & builds |
 
 ---
 
-## 7. Project Structure
+## 5. Project Structure
 
 ```text
 AgentShield/
 ├── backend/                          # FastAPI control plane, SQLAlchemy ORM, Alembic & pytest
 │   ├── alembic/                      # 6 database migrations (20261225_0001 -> 20261230_0006 head)
 │   ├── app/
-│   │   ├── api/v1/                   # Versioned REST endpoints (/auth, /agents, /policy, /gateway, /approvals, /audit)
-│   │   ├── core/                     # Environment settings, logging redaction filter, startup lifespan
+│   │   ├── api/v1/                   # Versioned REST endpoints (/auth, /agents, /policies, /gateway, /approvals, /audit, /tools, /pep, /health)
+│   │   ├── core/                     # Environment settings, logging redaction filter
 │   │   ├── db/                       # SQLite session management with PRAGMA foreign_keys=ON
-│   │   ├── middleware/               # X-Request-ID correlation & sanitized 422 handlers
-│   │   ├── models/                   # 18 SQLAlchemy 2.0 database models
+│   │   ├── middleware/               # X-Request-ID correlation context middleware
+│   │   ├── models/                   # SQLAlchemy 2.0 database models
 │   │   ├── schemas/                  # Pydantic v2 camelCase schemas & canonical path validators
-│   │   ├── security/                 # Ed25519, PDP engine, Threat/DLP scanners, RBAC, PEP, rate limits
+│   │   ├── security/                 # Ed25519, PDP engine, Threat/DLP scanners, RBAC, rate limits, tool registry
 │   │   └── services/                 # 12-step runtime gateway, HITL approvals, SHA-256 audit service
+│   ├── data/                         # Local runtime SQLite database directory
 │   ├── tests/                        # 12 automated pytest modules (62 test cases)
+│   ├── alembic.ini                   # Alembic migration configuration
 │   ├── .env.example                  # Backend configuration template
+│   ├── README.md                     # Backend-specific setup documentation
 │   └── requirements.txt              # Python dependencies
 ├── frontend/                         # React + TypeScript + Vite SOC console
+│   ├── public/                       # Static vector branding mark
 │   ├── scripts/                      # Custom lint-check.mjs & Node unit test runner
 │   ├── src/
-│   │   ├── components/               # Reusable cards, tables, drawers, badges, 3D HeroShieldEmblem
-│   │   ├── contexts/                 # AuthContext, ThemeContext (dark default), AppStateContext
-│   │   ├── services/api/             # Typed API client & DTO mappers
-│   │   ├── utils/                    # Audit chain verifier, DLP helpers, local dev Ed25519 keygen
+│   │   ├── app/                      # App entry, providers & React Router configuration
+│   │   ├── components/               # Reusable cards, tables, drawers, badges, layout & dialogs
+│   │   ├── contexts/                 # AuthContext, ThemeContext (dark default), AppStateContext, ToastContext
+│   │   ├── services/api/             # Typed API client, auth, gateway & governance mappers
+│   │   ├── services/mock/            # Labeled demonstration fixture data
+│   │   ├── styles/                   # Design tokens, base, layout, welcome & workspace CSS
+│   │   ├── types/                    # Domain & backend TypeScript definitions
+│   │   ├── utils/                    # Audit hash verifier, unit tests & dev Ed25519 keygen helper
 │   │   └── workspaces/               # Welcome, How It Works, Login & 8 security workspaces
 │   ├── .env.example                  # Frontend Vite environment template
+│   ├── README.md                     # Frontend-specific documentation
 │   └── package.json                  # npm scripts & dependencies
 ├── docs/
 │   ├── architecture/                 # System, frontend & backend architecture docs
 │   ├── diagrams/                     # System & Backend Architecture PNG diagrams
-│   ├── screenshots/                  # Verified application UI screenshots & university logo
+│   ├── screenshots/                  # Application UI screenshots & inventory README
 │   └── technical-reference/        # API reference, schema, threat model, phase & audit reports
-├── presentation/
-│   └── AgentShield_MCA_Project_Presentation.pptx   # 10-slide MCA presentation deck
-├── reports/
-│   ├── AgentShield_MCA_Project_Report.docx         # Formal MCA project report (Word)
-│   └── AgentShield_MCA_Project_Report.pdf          # Formal MCA project report (PDF)
+├── .env.example                      # Root environment template
 ├── .gitignore                        # Excludes .env*, *.db, *.pem, *.key, venvs & build outputs
+├── LICENSE                           # Project license
+├── package.json                      # Root workspace metadata
 └── README.md                         # Project documentation & setup guide
 ```
 
 ---
 
-## 8. Main Modules
+## 6. Main Modules
 
 ### Backend Modules (`backend/app/`)
-- **Authentication, RBAC & PEP (`auth_service.py`, `auth_tokens.py`, `operator_auth.py`, `pep.py`, `cli.py`):** One-time admin bootstrap, `scrypt` password hashing, HS256 JWT issuance/revocation, least-privilege RBAC, interactive password reset CLI, and `X-PEP-Token` verification.
-- **Agent Identity (`ed25519_identity.py`, `identity_guard.py`, `agent_service.py`):** Cryptographic SPKI validation, SHA-256 fingerprints, single-use challenges, and dual-signature key rotation.
-- **Policy Engine & Tool Grants (`policy_engine.py`, `tool_authorization.py`, `policy_service.py`):** Priority-sorted rules, canonical resource boundaries, and scoped tool authorizations.
-- **Runtime Gateway, Threat & DLP (`gateway_service.py`, `threat_detector.py`, `dlp_inspector.py`, `tool_registry.py`):** Central 12-step enforcement, injection/burst detection, secret/PII redaction, and safe tool dispatch.
-- **Approvals & Audit (`approval_service.py`, `audit_service.py`, `models/audit.py`):** Payload-hash-bound HITL queue, self-approval/replay prevention, and SHA-256 hash-chained ledger.
+- **Authentication, RBAC & PEP (`services/auth_service.py`, `security/auth_tokens.py`, `security/operator_auth.py`, `api/v1/pep.py`, `cli.py`):** One-time admin bootstrap, `scrypt` password hashing, HS256 JWT issuance/revocation, least-privilege RBAC, interactive password reset CLI, and `X-PEP-Token` verification.
+- **Agent Identity (`security/ed25519_identity.py`, `security/identity_guard.py`, `services/agent_service.py`):** Cryptographic SPKI validation, SHA-256 fingerprints, single-use challenges, and dual-signature key rotation.
+- **Policy Engine & Tool Grants (`security/policy_engine.py`, `security/tool_authorization.py`, `services/policy_service.py`):** Priority-sorted rules, canonical resource boundaries, and scoped tool authorizations.
+- **Runtime Gateway, Threat & DLP (`services/gateway_service.py`, `security/threat_detector.py`, `security/dlp_inspector.py`, `security/tool_registry.py`):** Central 12-step enforcement, injection/burst detection, secret/PII redaction, and safe tool dispatch.
+- **Approvals & Audit (`services/approval_service.py`, `services/audit_service.py`, `models/audit.py`):** Payload-hash-bound HITL queue, self-approval/replay prevention, and SHA-256 hash-chained ledger.
 
-### Frontend Workspaces (`frontend/src/`)
+### Frontend Workspaces (`frontend/src/workspaces/`)
 - **Welcome & Walkthrough:** `/welcome`, `/how-it-works`, `/login`
 - **8 Security Operations Workspaces:** Command Center (`/dashboard`), Agent Identity Studio (`/agents`), Policy Enforcement Studio (`/policies`), Threat Detection Studio (`/threats`), Agent Architecture (`/architecture`), Approval & Audit Center (`/governance`), Security Verification Lab (`/verification`), and Integrations & Environment (`/integrations`).
 
 ---
 
-## 9. Database Overview
+## 7. Database Overview
 
 AgentShield uses SQLite (`backend/data/agentshield.db`) managed by SQLAlchemy 2.0 and **6 Alembic migrations** (`20261225_0001` through `20261230_0006 (head)`), defining **18 tables** with `PRAGMA foreign_keys=ON`:
 
@@ -149,115 +135,7 @@ See [Database Schema Reference](docs/technical-reference/DATABASE_SCHEMA.md) for
 
 ---
 
-## 10. Installation & Setup Instructions (Windows)
-
-### Prerequisites
-- **Python 3.12+** (`py -3.12 --version`)
-- **Node.js 20+** and **npm** (`node -v`, `npm.cmd -v`)
-- No Docker, Redis, or external PostgreSQL server required.
-
-### Backend Setup
-```powershell
-cd backend
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
-```
-
-Generate strong random local secrets (`OPERATOR_JWT_SECRET` and `OPERATOR_BOOTSTRAP_TOKEN`) and add them to `backend/.env` (never commit `.env`):
-```powershell
-.\.venv\Scripts\python.exe -c "import secrets; print('OPERATOR_JWT_SECRET=' + secrets.token_urlsafe(32)); print('OPERATOR_BOOTSTRAP_TOKEN=' + secrets.token_urlsafe(32))"
-```
-
-Apply SQLite database migrations:
-```powershell
-.\.venv\Scripts\python.exe -m alembic upgrade head
-```
-
-### Frontend Setup
-```powershell
-cd frontend
-npm.cmd install
-Copy-Item .env.example .env
-```
-
----
-
-## 11. Backend & Frontend Execution Commands
-
-Run each component in its own PowerShell terminal from the repository root:
-
-**Backend Control Plane (`http://127.0.0.1:8000`):**
-```powershell
-cd backend
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-**Frontend Console (`http://localhost:5173`):**
-```powershell
-cd frontend
-npm.cmd run dev
-```
-
-**Operator Bootstrap & CLI Password Reset:**
-- Bootstrap the initial `SUPER_ADMIN` via `POST /api/v1/auth/bootstrap-admin` using the one-time `OPERATOR_BOOTSTRAP_TOKEN` from `backend/.env`.
-- Reset the administrator password safely without echoing plaintext:
-  ```powershell
-  cd backend
-  .\.venv\Scripts\python.exe -m app.cli reset-admin-password --username secadmin
-  ```
-
----
-
-## 12. Testing Instructions
-
-**Backend Pytest Suite & Alembic Check:**
-```powershell
-backend\.venv\Scripts\python.exe -m pytest backend\tests -q
-cd backend; .\.venv\Scripts\python.exe -m alembic current
-```
-- **Observed Outcome:** `62 passed` across `12` test modules (`test_agent_crypto_and_lifecycle.py`, `test_agent_models.py`, `test_agents_api.py`, `test_approval_and_audit.py`, `test_auth_rbac_pep.py`, `test_database.py`, `test_health.py`, `test_policy_api.py`, `test_policy_engine.py`, `test_policy_models.py`, `test_runtime_gateway.py`, `test_schemas_compatibility.py`) and Alembic head `20261230_0006 (head)`.
-
-**Frontend Lint, Unit Tests & Production Build:**
-```powershell
-cd frontend
-npm.cmd run lint
-npm.cmd run test
-npm.cmd run build
-```
-- **Observed Outcome:** `0` lint errors across `85` files, `12 passed` across `6` Node test suites, and clean `vite build` output in `frontend/dist/`.
-
----
-
-## 13. Security Features
-
-- **Fail-Closed Identity & Authorization Boundaries:** Unverified, suspended, revoked, or grant-less agents cannot execute tools.
-- **Canonical Resource Path Protection:** Rejects `./`, `//`, trailing `/.`, and `..` traversal attempts across schemas and policy evaluation.
-- **Automated Log & Error Redaction:** Custom HTTP 422 handlers and `SensitiveRedactionFilter` strip credentials, keys, and tokens from logs and responses.
-- **Process-Local Sliding-Window Rate Limiters:** Bound registration, challenge issuance/verification, login, and PEP calls with `Retry-After` responses.
-- **Browser Test-Key Safety:** `frontend/src/utils/ed25519TestKeys.ts` keeps local test keys strictly inside non-production browser session memory and never transmits private keys to the backend.
-
----
-
-## 14. Current Limitations
-
-- **Single-Host SQLite Persistence:** Local deployment uses SQLite (`PRAGMA foreign_keys=ON`); multi-worker clustered scale targets PostgreSQL 16.
-- **In-Process Rate Limiting:** Sliding-window buckets run in single-process Python memory rather than distributed Redis.
-- **Allowlisted In-Process Tool Handlers:** Currently executes four safe demonstration handlers (`doc_lookup`, `security_status`, `sample_report`, `sim_notify`) rather than external container-sandboxed tools.
-- **Deterministic Rules & Labeled UI Demos:** Pattern rules catch known signatures; offline demo fixtures (`VITE_DATA_MODE=demo`), Flow Simulator scenarios, and benchmark comparison targets are explicitly labeled demonstrations.
-
----
-
-## 15. Future Scope
-
-- Migrate persistence and caching to **PostgreSQL 16** and **Redis** for horizontal FastAPI scaling.
-- Release an **Agent SDK / LangGraph middleware hook** to mediate real external autonomous workflows out of the box.
-- Isolate downstream file/API execution inside **ephemeral Docker or MicroVM tool sandboxes** with strict egress rules.
-- Export **OpenTelemetry** traces and anchor periodic SHA-256 audit digests to external Write-Once-Read-Many (WORM) storage.
-
----
-
-## 16. Application Screenshots
+## 8. Application Screenshots
 
 ### Welcome Page & Security Command Center
 
@@ -291,14 +169,107 @@ npm.cmd run build
 
 ---
 
-## 17. Project Report, Presentation & Technical Docs
+## 9. Installation & Setup Instructions (Windows)
 
-- **MCA Major Project Report (Word):** [AgentShield_MCA_Project_Report.docx](reports/AgentShield_MCA_Project_Report.docx)
-- **MCA Major Project Report (PDF):** [AgentShield_MCA_Project_Report.pdf](reports/AgentShield_MCA_Project_Report.pdf)
-- **MCA Major Project Presentation (10 Slides):** [AgentShield_MCA_Project_Presentation.pptx](presentation/AgentShield_MCA_Project_Presentation.pptx)
-- **Technical Reference Library:**
-  - [Backend API Reference](docs/technical-reference/BACKEND_API_REFERENCE.md)
-  - [Database Schema](docs/technical-reference/DATABASE_SCHEMA.md)
-  - [Security Controls & Threat Model](docs/technical-reference/SECURITY_CONTROLS_AND_THREAT_MODEL.md)
-  - [Testing & Verification Report](docs/technical-reference/TESTING_AND_VERIFICATION_REPORT.md)
-  - [Known Limitations & Future Work](docs/technical-reference/KNOWN_LIMITATIONS_AND_FUTURE_WORK.md)
+### Prerequisites
+- **Python 3.12+** (`py -3.12 --version`)
+- **Node.js 20+** and **npm** (`node -v`, `npm.cmd -v`)
+- No Docker, Redis, or external PostgreSQL server required.
+
+### Backend Setup
+```powershell
+cd backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+```
+
+Generate strong random local secrets (`OPERATOR_JWT_SECRET` and `OPERATOR_BOOTSTRAP_TOKEN`) and add them to `backend/.env` (never commit `.env`):
+```powershell
+.\.venv\Scripts\python.exe -c "import secrets; print('OPERATOR_JWT_SECRET=' + secrets.token_urlsafe(32)); print('OPERATOR_BOOTSTRAP_TOKEN=' + secrets.token_urlsafe(32))"
+```
+
+Apply SQLite database migrations:
+```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade head
+```
+
+### Frontend Setup
+```powershell
+cd frontend
+npm.cmd install
+Copy-Item .env.example .env
+```
+
+---
+
+## 10. Backend & Frontend Execution Commands
+
+Run each component in its own PowerShell terminal from the repository root:
+
+**Backend Control Plane (`http://127.0.0.1:8000`):**
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+**Frontend Console (`http://localhost:5173`):**
+```powershell
+cd frontend
+npm.cmd run dev
+```
+
+**Operator Bootstrap & CLI Password Reset:**
+- Bootstrap the initial `SUPER_ADMIN` via `POST /api/v1/auth/bootstrap-admin` using the one-time `OPERATOR_BOOTSTRAP_TOKEN` from `backend/.env`.
+- Reset the administrator password safely without echoing plaintext:
+  ```powershell
+  cd backend
+  .\.venv\Scripts\python.exe -m app.cli reset-admin-password --username secadmin
+  ```
+
+---
+
+## 11. Testing Instructions
+
+**Backend Pytest Suite & Alembic Check:**
+```powershell
+backend\.venv\Scripts\python.exe -m pytest backend\tests -q
+cd backend; .\.venv\Scripts\python.exe -m alembic current
+```
+- **Test Modules (`12` files, `62` tests):** `test_agent_crypto_and_lifecycle.py`, `test_agent_models.py`, `test_agents_api.py`, `test_approval_and_audit.py`, `test_auth_rbac_pep.py`, `test_database.py`, `test_health.py`, `test_policy_api.py`, `test_policy_engine.py`, `test_policy_models.py`, `test_runtime_gateway.py`, `test_schemas_compatibility.py` (Alembic target revision: `20261230_0006 (head)`).
+
+**Frontend Lint, Unit Tests & Production Build:**
+```powershell
+cd frontend
+npm.cmd run lint
+npm.cmd run test
+npm.cmd run build
+```
+
+---
+
+## 12. Security Features
+
+- **Fail-Closed Identity & Authorization Boundaries:** Unverified, suspended, revoked, or grant-less agents cannot execute tools.
+- **Canonical Resource Path Protection:** Rejects `./`, `//`, trailing `/.`, and `..` traversal attempts across schemas and policy evaluation.
+- **Automated Log & Error Redaction:** Custom HTTP 422 handlers and `SensitiveRedactionFilter` strip credentials, keys, and tokens from logs and responses.
+- **Process-Local Sliding-Window Rate Limiters:** Bound registration, challenge issuance/verification, login, and PEP calls with `Retry-After` responses.
+- **Browser Test-Key Safety:** `frontend/src/utils/ed25519TestKeys.ts` keeps local test keys strictly inside non-production browser session memory and never transmits private keys to the backend.
+
+---
+
+## 13. Current Limitations
+
+- **Single-Host SQLite Persistence:** Local deployment uses SQLite (`PRAGMA foreign_keys=ON`); multi-worker clustered scale targets PostgreSQL 16.
+- **In-Process Rate Limiting:** Sliding-window buckets run in single-process Python memory rather than distributed Redis.
+- **Allowlisted In-Process Tool Handlers:** Currently executes four safe demonstration handlers (`doc_lookup`, `security_status`, `sample_report`, `sim_notify`) rather than external container-sandboxed tools.
+- **Deterministic Rules & Labeled UI Demos:** Pattern rules catch known signatures; offline demo fixtures (`VITE_DATA_MODE=demo`), Flow Simulator scenarios, and benchmark comparison targets are explicitly labeled demonstrations.
+
+---
+
+## 14. Future Scope
+
+- Migrate persistence and caching to **PostgreSQL 16** and **Redis** for horizontal FastAPI scaling.
+- Release an **Agent SDK / LangGraph middleware hook** to mediate real external autonomous workflows out of the box.
+- Isolate downstream file/API execution inside **ephemeral Docker or MicroVM tool sandboxes** with strict egress rules.
+- Export **OpenTelemetry** traces and anchor periodic SHA-256 audit digests to external Write-Once-Read-Many (WORM) storage.
