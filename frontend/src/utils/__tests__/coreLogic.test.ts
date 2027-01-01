@@ -22,6 +22,7 @@ import { evaluateDemoPolicyRequest } from '@/workspaces/policy-enforcement/polic
 import { runDeterministicDetectionDemo } from '@/workspaces/threat-detection/threatConstants';
 import { validateEnvironmentVariables } from '@/workspaces/integrations/integrationsConstants';
 import {
+  isBackendDatabaseConnected,
   mapBackendApproval,
   mapBackendDecisionToUi,
   mapBackendGatewayEvent,
@@ -29,6 +30,15 @@ import {
   mapBackendPolicy,
 } from '@/services/api/mappers';
 import { resolveInitialTheme } from '@/contexts/ThemeContext';
+import {
+  canUseLocalTestKeyTools,
+  generateLocalTestEd25519Keypair,
+  getLocalTestKeyByFingerprint,
+  removeLocalTestKey,
+  saveLocalTestKey,
+  signChallengeWithEd25519,
+  verifyEd25519SignatureLocal,
+} from '@/utils/ed25519TestKeys';
 import type { AuditRecord } from '@/types/domain';
 
 async function buildSeedChain(): Promise<AuditRecord[]> {
@@ -335,6 +345,36 @@ describe('Backend DTO Mappers (Phase 4 Integration)', () => {
     });
     assert.equal(integ[0].status, 'NOT_CONFIGURED');
     assert.equal(integ[0].configured, false);
+
+    assert.equal(isBackendDatabaseConnected(null), false);
+    assert.equal(
+      isBackendDatabaseConnected({
+        status: 'error',
+        connected: false,
+        dialect: 'sqlite',
+        databaseTarget: 'data/agentshield.db',
+        alembicRevision: null,
+        tablesReady: [],
+        latencyMs: 1.1,
+        detail: 'Database unavailable',
+        timestamp: '2027-01-01T14:30:00Z',
+      }),
+      false
+    );
+    assert.equal(
+      isBackendDatabaseConnected({
+        status: 'connected',
+        connected: true,
+        dialect: 'sqlite',
+        databaseTarget: 'data/agentshield.db',
+        alembicRevision: '20261230_0006',
+        tablesReady: ['agents', 'audit_events'],
+        latencyMs: 0.9,
+        detail: 'Database connection verified via SELECT 1.',
+        timestamp: '2027-01-01T14:30:00Z',
+      }),
+      true
+    );
   });
 
   it('defaults theme to dark everywhere while preserving explicit light choice', () => {
@@ -347,5 +387,65 @@ describe('Backend DTO Mappers (Phase 4 Integration)', () => {
     assert.equal(resolveInitialTheme('light', '0'), 'dark');
     assert.equal(resolveInitialTheme('light', '1'), 'light');
     assert.equal(resolveInitialTheme('dark', '1'), 'dark');
+  });
+});
+
+describe('Local Dev Ed25519 Test Key & Challenge Signing Workflow', () => {
+  it('generates SPKI/PKCS8 PEMs, retains private key locally, and verifies exact UTF-8 challenge signature', async () => {
+    assert.equal(canUseLocalTestKeyTools('production', true), false);
+    assert.equal(canUseLocalTestKeyTools('production', false), false);
+    assert.equal(canUseLocalTestKeyTools('development', true), true);
+
+    const kp = await generateLocalTestEd25519Keypair();
+    assert.ok(kp.publicKeyPem.startsWith('-----BEGIN PUBLIC KEY-----'));
+    assert.ok(kp.privateKeyPem.startsWith('-----BEGIN PRIVATE KEY-----'));
+    assert.match(kp.fingerprint, /^sha256:[0-9a-f]{64}$/);
+
+    saveLocalTestKey({
+      fingerprint: kp.fingerprint,
+      publicKeyPem: kp.publicKeyPem,
+      privateKeyPem: kp.privateKeyPem,
+      label: 'local-test-agent',
+      createdAt: '2027-01-01T13:30:00Z',
+    });
+    const retained = getLocalTestKeyByFingerprint(kp.fingerprint);
+    assert.ok(retained);
+    assert.equal(retained.privateKeyPem, kp.privateKeyPem);
+
+    const canonicalChallenge = [
+      'agentshield:v1:challenge',
+      'purpose=VERIFY_IDENTITY',
+      'challengeId=chl_0123456789abcdef0123456789abcdef',
+      'agentId=agt_0123456789abcdef0123456789abcdef',
+      `fingerprint=${kp.fingerprint}`,
+      'issuedAt=2027-01-01T13:30:00Z',
+      'expiresAt=2027-01-01T13:32:00Z',
+      'nonce=test-nonce-value',
+    ].join('\n');
+
+    const signatureB64 = await signChallengeWithEd25519(canonicalChallenge, retained.privateKeyPem);
+    assert.equal(Buffer.from(signatureB64, 'base64').length, 64);
+
+    assert.equal(
+      await verifyEd25519SignatureLocal(canonicalChallenge, signatureB64, kp.publicKeyPem),
+      true
+    );
+
+    // Changing LF (\n) to CRLF (\r\n) must fail strict UTF-8 verification
+    const crlfMutated = canonicalChallenge.replace(/\n/g, '\r\n');
+    assert.equal(
+      await verifyEd25519SignatureLocal(crlfMutated, signatureB64, kp.publicKeyPem),
+      false
+    );
+
+    // Mismatched public key must fail verification
+    const otherKp = await generateLocalTestEd25519Keypair();
+    assert.equal(
+      await verifyEd25519SignatureLocal(canonicalChallenge, signatureB64, otherKp.publicKeyPem),
+      false
+    );
+
+    removeLocalTestKey(kp.fingerprint);
+    assert.equal(getLocalTestKeyByFingerprint(kp.fingerprint), null);
   });
 });

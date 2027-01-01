@@ -575,3 +575,73 @@ def test_http_key_rotation_requires_valid_old_and_new_signatures(
         ).status_code
         == 200
     )
+
+
+def test_local_test_agent_canonical_utf8_signing_and_crlf_tamper_rejection(
+    client: TestClient,
+) -> None:
+    priv, pub_pem, priv_pem = _gen_keypair_pem()
+    _, _, fingerprint = parse_and_canonicalize_ed25519_public_key(pub_pem)
+    reg_payload = _base_payload("local-test-verify-agent", pub_pem)
+
+    reg_res = client.post("/api/v1/agents", json=reg_payload)
+    assert reg_res.status_code == 201
+    created = reg_res.json()
+    agent_id = created["id"]
+    assert created["identityFingerprint"] == fingerprint
+    assert created["status"] == "PENDING_VERIFICATION"
+    assert created["identityVerified"] is False
+
+    # Private key material remains strictly rejected by registration schema/crypto guard
+    bad_priv_payload = _base_payload("reject-priv-agent", priv_pem)
+    assert client.post("/api/v1/agents", json=bad_priv_payload).status_code == 422
+
+    ch_res = client.post(
+        f"/api/v1/agents/{agent_id}/challenge",
+        json={"purpose": "VERIFY_IDENTITY"},
+    )
+    assert ch_res.status_code == 201
+    ch = ch_res.json()
+    canonical_challenge = ch["challenge"]
+    assert "\r\n" not in canonical_challenge
+
+    # Signature over mutated CRLF bytes must fail verification (401)
+    crlf_sig = base64.b64encode(
+        priv.sign(canonical_challenge.replace("\n", "\r\n").encode("utf-8"))
+    ).decode("ascii")
+    bad_verify = client.post(
+        f"/api/v1/agents/{agent_id}/verify",
+        json={
+            "challengeId": ch["challengeId"],
+            "challenge": canonical_challenge,
+            "signature": crlf_sig,
+        },
+    )
+    assert bad_verify.status_code == 401
+
+    # Exact UTF-8 bytes signature succeeds (200) and activates agent
+    exact_sig = _sign(priv, canonical_challenge)
+    ok_verify = client.post(
+        f"/api/v1/agents/{agent_id}/verify",
+        json={
+            "challengeId": ch["challengeId"],
+            "challenge": canonical_challenge,
+            "signature": exact_sig,
+        },
+    )
+    assert ok_verify.status_code == 200
+    verified = ok_verify.json()
+    assert verified["identityVerified"] is True
+    assert verified["identityStatus"] == "VERIFIED"
+    assert verified["status"] == "ACTIVE"
+
+    # Challenge replay remains rejected (409)
+    replay_verify = client.post(
+        f"/api/v1/agents/{agent_id}/verify",
+        json={
+            "challengeId": ch["challengeId"],
+            "challenge": canonical_challenge,
+            "signature": exact_sig,
+        },
+    )
+    assert replay_verify.status_code == 409
