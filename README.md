@@ -178,71 +178,32 @@ See [Database Schema Reference](docs/technical-reference/DATABASE_SCHEMA.md) for
 
 ## 9. System Architecture
 
-AgentShield enforces a fail-closed, five-layer architecture separating the React browser console, FastAPI control plane, runtime enforcement pipeline, HITL approval & safe execution, and SQLite audit persistence:
+AgentShield enforces a compact, fail-closed pipeline across six architectural layers — separating browser console interaction, authentication and Ed25519 identity, gateway mediation, deterministic policy/threat/DLP inspection, human approvals with safe tool handlers, and immutable SHA-256 audit storage in SQLite:
 
 ```mermaid
-flowchart TB
+flowchart LR
     classDef navyNode fill:#11223B,stroke:#14F1D9,stroke-width:1.5px,color:#F1F5F9
     classDef coreNode fill:#132948,stroke:#14F1D9,stroke-width:2.5px,color:#F1F5F9
     classDef authNode fill:#11223B,stroke:#A78BFA,stroke-width:1.5px,color:#F1F5F9
-    classDef guardNode fill:#11223B,stroke:#FBBF24,stroke-width:1.5px,color:#F1F5F9
-    classDef allowNode fill:#11223B,stroke:#34D399,stroke-width:1.5px,color:#F1F5F9
+    classDef warnNode fill:#11223B,stroke:#FBBF24,stroke-width:1.5px,color:#F1F5F9
+    classDef safeNode fill:#11223B,stroke:#34D399,stroke-width:1.5px,color:#F1F5F9
 
-    subgraph L1["1. User & Presentation Layer"]
-        direction LR
-        USR["User / Security Administrator & AI Agent"]:::navyNode
-        UI["React + TypeScript Frontend"]:::navyNode
-        MON["Security Monitoring and Dashboard"]:::navyNode
-        USR -->|"Interactive Action"| UI
-        UI -->|"Live Telemetry Views"| MON
-    end
+    UI["User & React Frontend - SOC Console & Dashboard"]:::navyNode
+    API["FastAPI Backend & Authentication - RBAC, PEP & Ed25519"]:::authNode
+    GW["Runtime Security Gateway - 12-Step Mediator"]:::coreNode
+    POL["Policy & Threat Detection - PDP, Injection & DLP"]:::warnNode
+    EXE["Approval & Safe Tool Execution - HITL & Safe Tools"]:::safeNode
+    DB["SQLite Database & Audit Logging - ORM & SHA-256 Chain"]:::authNode
 
-    subgraph L2["2. FastAPI API, Auth & Agent Identity Layer"]
-        direction LR
-        API["FastAPI Backend and REST API (/api/v1)"]:::navyNode
-        AUTH["Authentication and RBAC (scrypt, JWT, X-PEP-Token)"]:::authNode
-        ID["Agent Identity and Ed25519 Verification"]:::navyNode
-        API -->|"Token & Role Check"| AUTH
-        AUTH -->|"Verify Key & Lifecycle"| ID
-    end
-
-    subgraph L3["3. Runtime Security Gateway, Policy, Threat & DLP Layer"]
-        direction LR
-        GW["Runtime Security Gateway (12-Step Mediator)"]:::coreNode
-        PEP["Policy Enforcement Point (PEP)"]:::navyNode
-        PDP["Policy Engine (DENY > REVIEW > ALLOW)"]:::allowNode
-        THR["Threat Detection and Prompt Injection Detection"]:::guardNode
-        DLP["Sensitive Data Detection and Redaction"]:::guardNode
-        GW -->|"Active Grant Check"| PEP
-        PEP -->|"Rule Evaluation"| PDP
-        PDP -->|"Payload Scan"| THR
-        THR -->|"Secret & PII Check"| DLP
-    end
-
-    subgraph L4["4. Governance & Safe Execution Layer"]
-        direction LR
-        HITL["Human Approval Workflow (SHA-256 Bound)"]:::guardNode
-        TOOLS["Safe Tool Registry and Execution"]:::allowNode
-        HITL -->|"Approved Once"| TOOLS
-    end
-
-    subgraph L5["5. Audit Logging & Persistence Layer"]
-        direction LR
-        AUD["Tamper-Evident Audit Logging (SHA-256 Chain)"]:::navyNode
-        DB["SQLite Database (SQLAlchemy 2.0 + 18 Tables)"]:::authNode
-        AUD -->|"ORM Append-Only Commit"| DB
-    end
-
-    UI -->|"HTTPS + JWT Bearer"| API
-    ID -->|"X-PEP-Token / Operator Context"| GW
-    DLP -->|"REQUIRE_APPROVAL"| HITL
-    DLP -->|"ALLOW & Clean"| TOOLS
-    HITL -->|"Decision Record"| AUD
-    TOOLS -->|"Execution Record"| AUD
-    DB -->|"Metrics, Events & Health"| MON
+    UI -->|"HTTPS / JWT"| API
+    API -->|"Ed25519 & PEP"| GW
+    GW -->|"Inspect"| POL
+    POL -->|"ALLOW / REVIEW"| EXE
+    EXE -->|"Commit Audit"| DB
+    DB -->|"Metrics & Events"| UI
 ```
 
-![AgentShield System Architecture Diagram](docs/diagrams/system_architecture.png)
+![AgentShield System Architecture Overview](docs/diagrams/system_architecture.png)
 
 ---
 
