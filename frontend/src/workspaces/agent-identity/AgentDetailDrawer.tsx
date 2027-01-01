@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   Ban,
+  Check,
   CheckCircle2,
+  Copy,
+  Download,
   Edit3,
   KeyRound,
   Power,
@@ -10,13 +13,21 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldX,
+  Trash2,
   Wrench,
 } from 'lucide-react';
 import type { AgentIdentity, AuditRecord, SecurityEvent } from '@/types/domain';
 import type { BackendAgentToolGovernanceItem, BackendChallengeResponse } from '@/types/backend';
 import { agentsApi } from '@/services/api/agentsApi';
+import { useAppState } from '@/contexts/AppStateContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import {
+  canUseLocalTestKeyTools,
+  getLocalTestKeyByFingerprint,
+  removeLocalTestKey,
+  signChallengeWithEd25519,
+} from '@/utils/ed25519TestKeys';
 import { formatShortTime, formatUtcTimestamp, truncateHash } from '@/utils/hash';
 import { SlideDrawer } from '@/components/drawers/SlideDrawer';
 import {
@@ -49,6 +60,7 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
   onRefreshRequested,
 }) => {
   const { dataMode, canAdminister } = useAuth();
+  const { systemHealth } = useAppState();
   const { pushToast } = useToast();
 
   const [toolGrants, setToolGrants] = useState<BackendAgentToolGovernanceItem[]>([]);
@@ -56,7 +68,16 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
   const [challengeData, setChallengeData] = useState<BackendChallengeResponse | null>(null);
   const [signatureInput, setSignatureInput] = useState('');
   const [verifying, setVerifying] = useState(false);
+  const [signingLocal, setSigningLocal] = useState(false);
+  const [challengeCopied, setChallengeCopied] = useState(false);
+  const [localKeyRevision, setLocalKeyRevision] = useState(0);
   const [authzBusyId, setAuthzBusyId] = useState<string | null>(null);
+
+  const allowDevTestKeys = canUseLocalTestKeyTools(systemHealth?.environment);
+  const retainedTestKey =
+    agent && allowDevTestKeys && localKeyRevision >= 0
+      ? getLocalTestKeyByFingerprint(agent.identityFingerprint)
+      : null;
 
   const loadAgentTools = useCallback(async () => {
     if (dataMode !== 'api' || !agent) {
@@ -77,8 +98,68 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
   useEffect(() => {
     setChallengeData(null);
     setSignatureInput('');
+    setChallengeCopied(false);
     void loadAgentTools();
   }, [loadAgentTools]);
+
+  const handleCopyChallenge = async () => {
+    if (!challengeData) return;
+    try {
+      await navigator.clipboard.writeText(challengeData.challenge);
+      setChallengeCopied(true);
+      pushToast({
+        title: 'Challenge Copied',
+        description: 'Exact canonical UTF-8 challenge text copied to clipboard.',
+        tone: 'info',
+      });
+      window.setTimeout(() => setChallengeCopied(false), 2000);
+    } catch {
+      pushToast({
+        title: 'Clipboard Copy Failed',
+        description: 'Copy the challenge text directly from the code box below.',
+        tone: 'warning',
+      });
+    }
+  };
+
+  const handleSignWithLocalTestKey = async () => {
+    if (!challengeData || !retainedTestKey) return;
+    setSigningLocal(true);
+    try {
+      const signatureB64 = await signChallengeWithEd25519(
+        challengeData.challenge,
+        retainedTestKey.privateKeyPem
+      );
+      setSignatureInput(signatureB64);
+      pushToast({
+        title: 'Challenge Signed Locally',
+        description: 'Computed Ed25519 signature over exact UTF-8 challenge bytes. Submit to verify.',
+        tone: 'success',
+      });
+    } catch (err: unknown) {
+      pushToast({
+        title: 'Local Test Signing Failed',
+        description: err instanceof Error ? err.message : 'Unable to sign canonical challenge.',
+        tone: 'error',
+      });
+    } finally {
+      setSigningLocal(false);
+    }
+  };
+
+  const handleDownloadRetainedKey = () => {
+    if (!retainedTestKey || !agent) return;
+    const safeSlug = agent.slug.replace(/[^a-z0-9-_]/gi, '-');
+    const blob = new Blob([retainedTestKey.privateKeyPem], { type: 'application/x-pem-file' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${safeSlug}-test-private.pem`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  };
 
   const agentEvents = agent ? events.filter((e) => e.agentId === agent.id).slice(0, 4) : [];
   const agentAudits = agent
@@ -316,28 +397,111 @@ export const AgentDetailDrawer: React.FC<AgentDetailDrawerProps> = ({
                     </span>
                   </div>
                   {!agent.identityVerified && agent.status === 'PENDING_VERIFICATION' && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 4 }}>
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
                         onClick={() => void handleIssueChallenge()}
                       >
-                        <KeyRound size={13} /> Issue Verification Challenge
+                        <KeyRound size={13} /> 1. Issue Verification Challenge
                       </button>
+
+                      {allowDevTestKeys && retainedTestKey && (
+                        <div
+                          style={{
+                            padding: '8px 10px',
+                            borderRadius: 'var(--radius-sm)',
+                            background: 'var(--bg-surface)',
+                            border: '1px solid var(--accent-primary-border)',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+                            <strong style={{ color: 'var(--accent-primary)' }}>Local Dev Test Key Ready:</strong>{' '}
+                            Matching PKCS#8 private key retained in browser session only.
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ minHeight: 28, fontSize: '0.72rem' }}
+                              onClick={handleDownloadRetainedKey}
+                            >
+                              <Download size={12} /> Export .pem
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ minHeight: 28, fontSize: '0.72rem', color: 'var(--status-critical)' }}
+                              onClick={() => {
+                                removeLocalTestKey(retainedTestKey.fingerprint);
+                                setLocalKeyRevision((v) => v + 1);
+                              }}
+                            >
+                              <Trash2 size={12} /> Discard
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
                       {challengeData && (
                         <form
                           onSubmit={(e) => void handleSubmitVerification(e)}
                           style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
                         >
-                          <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                            Sign canonical challenge with agent Ed25519 private key (outside browser) and paste base64 signature:
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+                              2. Sign exact canonical UTF-8 challenge bytes:
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ minHeight: 28, fontSize: '0.72rem' }}
+                              onClick={() => void handleCopyChallenge()}
+                            >
+                              {challengeCopied ? <Check size={12} /> : <Copy size={12} />}
+                              {challengeCopied ? 'Copied Challenge' : 'Copy Challenge'}
+                            </button>
                           </div>
-                          <pre className="code-block" style={{ fontSize: '0.7rem', padding: 8 }}>
+
+                          <pre className="code-block" style={{ fontSize: '0.7rem', padding: 8, whiteSpace: 'pre-wrap' }}>
                             {challengeData.challenge}
                           </pre>
+
+                          {allowDevTestKeys && retainedTestKey && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={signingLocal}
+                              onClick={() => void handleSignWithLocalTestKey()}
+                            >
+                              <KeyRound size={13} />
+                              {signingLocal
+                                ? 'Signing Exact UTF-8 Bytes...'
+                                : 'Sign Challenge with Local Test Key (Dev Only)'}
+                            </button>
+                          )}
+
+                          <details style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                            <summary style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}>
+                              Sign offline via Python CLI (exact UTF-8 bytes)
+                            </summary>
+                            <pre className="code-block" style={{ fontSize: '0.68rem', padding: 8, marginTop: 6 }}>
+{`python -c "import base64,sys; from cryptography.hazmat.primitives.serialization import load_pem_private_key; k=load_pem_private_key(open('agent_private.pem','rb').read(),None); print(base64.b64encode(k.sign(sys.stdin.buffer.read())).decode())"`}
+                            </pre>
+                          </details>
+
+                          <label className="form-label" htmlFor="verify-sig-input" style={{ fontSize: '0.73rem', marginTop: 2 }}>
+                            3. Submit Base64 Ed25519 Signature
+                          </label>
                           <input
+                            id="verify-sig-input"
                             className="input mono"
-                            placeholder="Base64 Ed25519 signature..."
+                            placeholder="Base64 Ed25519 signature (64 bytes encoded)..."
                             value={signatureInput}
                             onChange={(e) => setSignatureInput(e.target.value)}
                             required

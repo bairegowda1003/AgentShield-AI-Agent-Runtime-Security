@@ -2,9 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Bot, KeyRound, X } from 'lucide-react';
+import { Bot, Download, KeyRound, ShieldAlert, Trash2, X } from 'lucide-react';
 import type { AgentIdentity } from '@/types/domain';
+import { useAppState } from '@/contexts/AppStateContext';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  canUseLocalTestKeyTools,
+  generateLocalTestEd25519Keypair,
+  removeLocalTestKey,
+  saveLocalTestKey,
+  type RetainedLocalTestKey,
+} from '@/utils/ed25519TestKeys';
 import {
   AVAILABLE_PERMISSIONS,
   AVAILABLE_TOOLS,
@@ -40,21 +48,16 @@ const agentFormSchema = z.object({
 
 export type AgentRegistrationValues = z.infer<typeof agentFormSchema>;
 
-async function generateEphemeralEd25519SpkiPem(): Promise<string> {
-  const pair = (await window.crypto.subtle.generateKey(
-    { name: 'Ed25519' },
-    false,
-    ['sign', 'verify']
-  )) as CryptoKeyPair;
-  const spki = await window.crypto.subtle.exportKey('spki', pair.publicKey);
-  const bytes = new Uint8Array(spki);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    bin += String.fromCharCode(bytes[i]);
-  }
-  const b64 = window.btoa(bin);
-  const lines = b64.match(/.{1,64}/g)?.join('\n') ?? b64;
-  return `-----BEGIN PUBLIC KEY-----\n${lines}\n-----END PUBLIC KEY-----`;
+function triggerPemDownload(filename: string, contents: string): void {
+  const blob = new Blob([contents], { type: 'application/x-pem-file' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
 }
 
 interface AgentRegistrationModalProps {
@@ -71,8 +74,11 @@ export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
   onSave,
 }) => {
   const { dataMode } = useAuth();
+  const { systemHealth } = useAppState();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [generatedTestKey, setGeneratedTestKey] = useState<RetainedLocalTestKey | null>(null);
+  const allowDevTestKeys = canUseLocalTestKeyTools(systemHealth?.environment);
 
   const {
     register,
@@ -104,6 +110,7 @@ export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setSubmitError(null);
+    setGeneratedTestKey(null);
     if (editingAgent) {
       reset({
         name: editingAgent.name,
@@ -430,26 +437,43 @@ export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
 
             {dataMode === 'api' && !editingAgent && (
               <div className="form-field">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 8, flexWrap: 'wrap' }}>
                   <label className="form-label" htmlFor="reg-pubkey-pem">
                     Ed25519 Public Key (SPKI PEM) *
                   </label>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => {
-                      void generateEphemeralEd25519SpkiPem()
-                        .then((pem) => {
-                          setValue('publicKeyPem', pem, { shouldValidate: true });
-                          setSubmitError(null);
-                        })
-                        .catch(() => {
-                          setSubmitError('Browser WebCrypto Ed25519 unavailable; paste SPKI PEM generated offline.');
-                        });
-                    }}
-                  >
-                    <KeyRound size={13} /> Generate Test Public Key
-                  </button>
+                  {allowDevTestKeys && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        void generateLocalTestEd25519Keypair()
+                          .then((pair) => {
+                            const slugVal = watch('slug')?.trim();
+                            const nameVal = watch('name')?.trim();
+                            const retained: RetainedLocalTestKey = {
+                              fingerprint: pair.fingerprint,
+                              publicKeyPem: pair.publicKeyPem,
+                              privateKeyPem: pair.privateKeyPem,
+                              label: nameVal || slugVal || 'Local Test Agent',
+                              createdAt: new Date().toISOString(),
+                            };
+                            saveLocalTestKey(retained);
+                            setGeneratedTestKey(retained);
+                            setValue('publicKeyPem', pair.publicKeyPem, { shouldValidate: true });
+                            setSubmitError(null);
+                          })
+                          .catch((err: unknown) => {
+                            setSubmitError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Browser WebCrypto Ed25519 unavailable; paste SPKI PEM generated offline.'
+                            );
+                          });
+                      }}
+                    >
+                      <KeyRound size={13} /> Generate Test Keypair (Dev Only)
+                    </button>
+                  )}
                 </div>
                 <textarea
                   id="reg-pubkey-pem"
@@ -458,8 +482,64 @@ export const AgentRegistrationModal: React.FC<AgentRegistrationModalProps> = ({
                   {...register('publicKeyPem')}
                   placeholder={'-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----'}
                 />
+                {generatedTestKey && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-surface-secondary)',
+                      border: '1px solid var(--accent-primary-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span className="mono" style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--accent-primary)' }}>
+                        DEV TEST KEY RETAINED LOCALLY
+                      </span>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ minHeight: 28, fontSize: '0.72rem' }}
+                          onClick={() => {
+                            const safeName = (watch('slug') || 'agent').replace(/[^a-z0-9-_]/gi, '-');
+                            triggerPemDownload(
+                              `${safeName}-test-private.pem`,
+                              generatedTestKey.privateKeyPem
+                            );
+                          }}
+                        >
+                          <Download size={12} /> Export Test Private Key (.pem)
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ minHeight: 28, fontSize: '0.72rem', color: 'var(--status-critical)' }}
+                          onClick={() => {
+                            removeLocalTestKey(generatedTestKey.fingerprint);
+                            setGeneratedTestKey(null);
+                          }}
+                        >
+                          <Trash2 size={12} /> Discard
+                        </button>
+                      </div>
+                    </div>
+                    <div className="mono" style={{ fontSize: '0.71rem', color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
+                      Fingerprint: {generatedTestKey.fingerprint}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+                      <ShieldAlert size={13} style={{ flexShrink: 0, marginTop: 1, color: 'var(--status-warning)' }} />
+                      <span>
+                        Private key is retained strictly in this browser session for signing your verification challenge and is never transmitted to or stored on the backend.
+                      </span>
+                    </div>
+                  </div>
+                )}
                 <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                  Only the public key is transmitted and persisted. Private keys never leave your client.
+                  Only the SPKI public key is transmitted and persisted on the server. Private keys never leave your client.
                 </span>
               </div>
             )}

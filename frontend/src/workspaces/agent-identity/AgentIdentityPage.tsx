@@ -156,6 +156,7 @@ export const AgentIdentityPage: React.FC = () => {
         });
         const mapped = mapBackendAgent(res);
         addAgent(mapped);
+        setSelectedAgent(mapped);
         await refreshDashboard();
         pushToast({
           title: 'Agent registered (PENDING VERIFICATION)',
